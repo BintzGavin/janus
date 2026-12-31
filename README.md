@@ -32,6 +32,14 @@ sh "$REPO/qa/source-smoke.sh"
 
 It exercises comparison, approval, recovery and reversal for both Node JSON and SQLite, without network access or native binaries.
 
+To integrate the SDK with a registered application, use the [Python and JavaScript client guide](CLIENTS.md). The checked-in cross-client exercise runs both real application models: Python prepares a review, Node explicitly adopts the fixture choice, Python recovers and reverses it, and Node independently recovers both receipts.
+
+```sh
+python3 -BS "$REPO/qa/cross-client-source.py"
+```
+
+Both application views must return to their original values, apart from their advancing revisions. No native binaries or service socket are required.
+
 ## Source and releases
 
 This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. To compile the C11-compatible client yourself, see [Building the native client](BRIDGE.md). The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.

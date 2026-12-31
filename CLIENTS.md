@@ -1,6 +1,6 @@
-> This source checkout includes client source and the direct SDK launcher. Optional packaged native clients are not bundled here. See the root README for the tested source-only entry points.
+> Run these examples from the root of the source checkout with Python 3.12+ and Node 24. The direct launcher is `sdk/janus`; the optional packaged native Pipe client is not bundled. See the [source quickstart](README.md).
 
-# Client guide · private RC14
+# Client guide · RC14 source
 
 For local policy experiments, use the separate [Compose session APIs](COMPOSE.md). They run directly on the owning host and require no socket.
 
@@ -12,18 +12,18 @@ The separate [Peer preview](PEER.md) uses an explicit Node API and test identiti
 
 ## Open one stream
 
-From the installation parent, use the first command for the standard SDK or add the optional flag in the second command. The third command requires native Pipe. Run one at a time. Keep the owner ID recorded at enrollment separately from the descriptor.
+From the source checkout, use the first command for the standard SDK or add the optional flag in the second command. The third command is for a separately installed native Pipe executable (not included in this source checkout). Run one at a time. Keep the owner ID recorded at enrollment separately from the descriptor.
 
 ```sh
-local/current/janus stream "$TARGET" "$OWNER"
+sdk/janus stream "$TARGET" "$OWNER"
 ```
 
 ```sh
-local/current/janus stream "$TARGET" "$OWNER" --prefer-pipe
+sdk/janus stream "$TARGET" "$OWNER" --prefer-pipe
 ```
 
 ```sh
-local/current/januspipe "$TARGET" "$OWNER"
+/absolute/path/to/installed/januspipe "$TARGET" "$OWNER"
 ```
 
 The flag is for callers of the JSON Lines launcher. Existing Python and JS functions keep their transports. A short native process reads only the descriptor with stdin set to /dev/null. A recognized socket target selects the installed Portal client. A project, missing executable permission or descriptor outside that probe's accepted form goes to the SDK for full validation. Other probe failures stop startup. Both clients check the supplied owner before use. Use immutable descriptors on private disk. No reconnect follows a connection or operation failure.
@@ -55,13 +55,13 @@ Use `inspect` with the returned ID to check the inputs and quotes. Only an appro
 - After interruption or an unexplained error, stop writes. Reopen the **same owner** using the SDK stream. Send only the appropriate `recover` request with the original ID and key. If the review ID itself is unknown, start with `history` and `inspect`. A missing receipt leaves the outcome unresolved. Retain the original request journal. Never automatically replay a mutation.
 - A confirmed undo must reference the prior adoption event as parent. The undo request uses the original approval **key** as its third argument. Canceling the client cannot cancel a committed operation.
 
-Run `examples/files/compare.py` as shown in the [quickstart](README.md) for a working switch from native approval to SDK recovery.
+Run `python3 -BS qa/cross-client-source.py` for an actual source-only cross-client exercise across Node-owned JSON and Python-owned SQLite. It uses disposable fixture data and explicit fixture approval, verifies recovery from both languages, and undoes both changes.
 
 ## Make one isolated project
 
-Keep the original SDK import local to this isolated process. Do not add the SDK directory to a shared Python environment. The optional wheel uses a distinct import and serves socket targets only.
+Keep the SDK import local to this isolated process. Do not add the SDK directory to a shared Python environment. The optional wheel uses a distinct import and serves socket targets only.
 
-From a clean extraction after installing `local`, create a dispatch project and pin its returned owner. This is separate from the original seed.
+From the source checkout, create a dispatch project and pin its returned owner. This is separate from the original seed.
 
 ```sh
 umask 077
@@ -70,7 +70,7 @@ python3 -BS examples/depot/depot.py seed study/start.db
 python3 -IBS - <<'PY'
 import json, sys
 from pathlib import Path
-sys.path.insert(0, str(Path("local/current").resolve()))
+sys.path.insert(0, str(Path("sdk").resolve()))
 import janus
 project=Path("study/work").resolve()
 meta=janus.register(project,"examples/depot/spec.json","study/start.db")
@@ -81,7 +81,7 @@ with janus.client(target) as c:
     h=c.review(choices,"cost","min")
     print(h["id"],h["winner"],h["quotes"])
 PY
-local/current/janus via study/target.json history
+sdk/janus via study/target.json history
 ```
 
 This creates a review, without adopting any schedule. Read all quotes. An approved choice may be any eligible zero-based index. The example command below uses index zero on this specific seed. Run it only after approving that choice and recording the decision ID and a unique request key outside the application.
@@ -90,20 +90,20 @@ This creates a review, without adopting any schedule. Read all quotes. An approv
 read -r -p 'Approved decision ID: ' DECISION
 export DECISION
 node --input-type=module <<'JS'
-import {client} from './local/current/janus.mjs'
+import {client} from './sdk/janus.mjs'
 const c=await client('study/target.json')
 try {
   console.log(await c.approveKeyed(process.env.DECISION,0,'dispatch-001'))
 } finally { await c.close() }
 JS
-local/current/janus via study/target.json recover "$DECISION" adopt dispatch-001
+sdk/janus via study/target.json recover "$DECISION" adopt dispatch-001
 ```
 
 On an explicit reversal, persist a **new** key. The parent argument is the adoption request key. Compare the returned event's parent with the adoption event ID.
 
 ```sh
-local/current/janus via study/target.json undoKeyed "$DECISION" reverse-001 dispatch-001
-local/current/janus via study/target.json recover "$DECISION" undo reverse-001
+sdk/janus via study/target.json undoKeyed "$DECISION" reverse-001 dispatch-001
+sdk/janus via study/target.json recover "$DECISION" undo reverse-001
 ```
 
 ## Programming surface
@@ -122,4 +122,4 @@ Use `with janus.client(target) as c` or `const c = await client(target)` with `a
 | `recover(id,action,key)` | same | Read the exact original adopt or undo event, or raise if unavailable |
 | `approve(id,i)` and `undo(id)` | same | Legacy unkeyed calls. Inspect these by ID |
 
-An ordinary approval can return a replacement review with `changed:true`. No new selection is authorized by this. A stale keyed approval refuses. Use `resume()`, inspect the new review, and seek a fresh decision. A missing response is uncertain. Stop writes, reconnect to the same owner and use `recover` or `inspect`. Never retry automatically. Missing evidence cannot establish absence of a commit. An archived review cannot authorize new changes. See [the operator limits](OPERATIONS.md).
+An ordinary approval can return a replacement review with `changed:true`. No new selection is authorized by this. A stale keyed approval refuses. Use `resume()`, inspect the new review, and seek a fresh decision. A missing response is uncertain. Stop writes, reconnect to the same owner and use `recover` or `inspect`. Never retry automatically. Missing evidence cannot establish absence of a commit. An archived review cannot authorize new changes. Keep the original owner, decision ID and mutation keys until the outcome is reconciled. See [the source quickstart and scope](README.md) and [native client limits](BRIDGE.md).
