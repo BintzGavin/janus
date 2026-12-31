@@ -110,6 +110,10 @@ sdk/janus via study/target.json recover "$DECISION" undo reverse-001
 
 The [native Portal client](examples/portal-client/README.md) calls one bounded operation on the same registered application SDK, using the original owner and request key. It has actual JSON and SQLite source qualification, including lost-reply recovery. It does not require the optional persistent socket-based Pipe client.
 
+## Rust source client
+
+Use the [Rust path-dependency crate](sdk/rust/README.md) for a native registered-project client with explicit approval keys and exact receipt recovery. It builds offline without dependencies and has been checked against both JSON and SQLite, including real committed writes with deliberately lost replies. It is not a native socket or registry package.
+
 ## Programming surface
 
 Use `with janus.client(target) as c` or `const c = await client(target)` with `await c.close()` in a finally block. Use one request at a time. Await all JS methods. For a TypeScript application import the installed `janus.mjs` with its adjacent `janus.d.mts`. An example declaration is `const c = await client<{policy:string},{cost:number,ok:boolean},{revision:number}>(target)`. Generics describe trusted payloads. They do not validate data.

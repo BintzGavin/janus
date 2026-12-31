@@ -1,0 +1,12 @@
+[package]
+name = "janus-local"
+version = "0.2.0-rc.14"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+description = "Source client for application-owned local Janus state experiments"
+publish = false
+
+[lib]
+name = "janus_local"
+path = "src/lib.rs"
