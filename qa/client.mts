@@ -1,4 +1,4 @@
-import {client} from './janus.mjs'
+import {client} from '../sdk/janus.mjs'
 declare const process:{argv:string[]}
 const [, ,target,op,id,arg,key]=process.argv
 const c=await client<{policy:string},{cost:number,ok:boolean},{revision:number}>(target)

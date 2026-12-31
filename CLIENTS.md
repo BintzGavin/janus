@@ -110,6 +110,18 @@ sdk/janus via study/target.json recover "$DECISION" undo reverse-001
 
 Use `with janus.client(target) as c` or `const c = await client(target)` with `await c.close()` in a finally block. Use one request at a time. Await all JS methods. For a TypeScript application import the installed `janus.mjs` with its adjacent `janus.d.mts`. An example declaration is `const c = await client<{policy:string},{cost:number,ok:boolean},{revision:number}>(target)`. Generics describe trusted payloads. They do not validate data.
 
+### TypeScript from a source checkout
+
+The same public `sdk/janus.mjs` module has adjacent `janus.d.mts` declarations. The checked-in [typed client](qa/client.mts) uses application-specific choices, quote and state types and awaits the SDK operations. From the repository root, using an independently installed TypeScript 5.9.3 compiler and Node 24:
+
+```sh
+tsc --strict --noEmit --module nodenext --target es2022 qa/client.mts qa/client-types.mts
+python3 -BS qa/typed-source.py
+```
+
+The first command checks valid SDK calls and expected compile-time refusals for incorrect metrics, input types, receipt actions, keys and ambiguous target descriptors. The second runs the actual typed source client via Node 24's type stripping against a disposable registered Python-owned SQLite app; it checks review, explicit adoption, undo, cross-client receipt recovery and rejection of a mismatched owner. TypeScript is not bundled or required for the JavaScript/Python SDK. These tests cover the registered-project route, not socket integration or validation of untrusted application data.
+
+
 | Python | JS and TS | Purpose |
 |---|---|---|
 | `state()` | `state()` | Current application view |
