@@ -1,0 +1,129 @@
+namespace janus_local;
+
+@derive(std.Show)
+pub struct CallError { pub message: str }
+
+pub struct Client {
+    pub launcher: str,
+    pub target: str,
+    pub owner: str,
+}
+
+// The caller owns the application schema and the approval decision.
+pub fn call(client: Client, request: str) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    if !std.text.starts_with(client.launcher, "/") || !std.text.starts_with(client.target, "/") || client.owner.len == 0 {
+        fail CallError { message: "not dispatched: absolute launcher and target, and original owner required" }
+    };
+    if request.len == 0 || request.len >= 1048576 || std.text.contains(request, "\n") || std.text.contains(request, "\r") {
+        fail CallError { message: "not dispatched: expected one bounded request line" }
+    };
+    let cursor = std.json.Cursor.new(request);
+    let op = cursor.field("op")?.as_str()?;
+    let complete = cursor.raw()?;
+    if complete.len != request.len {
+        fail CallError { message: "not dispatched: expected exactly one JSON object" }
+    };
+    let fields = std.json.Cursor.new(request);
+    if !(fields.next_field()? is Option.Some(_)) || !(fields.next_field()? is Option.Some(_)) || !(fields.next_field()? is Option.None) {
+        fail CallError { message: "not dispatched: expected exactly op and args" }
+    };
+    if !(op == "state" || op == "history" || op == "review" || op == "resume" || op == "inspect" || op == "recover" || op == "approveKeyed" || op == "undoKeyed") {
+        fail CallError { message: "not dispatched: unsupported operation" }
+    };
+    if !(cursor.field("args")?.kind()? is std.json.Kind.Array) {
+        fail CallError { message: "not dispatched: missing arguments" }
+    };
+    let cmd = std.sys.command(client.launcher);
+    std.sys.arg(mut cmd, "stream");
+    std.sys.arg(mut cmd, client.target);
+    std.sys.arg(mut cmd, client.owner);
+    let env: std.Vec<str> = std.Vec.new();
+    env.push("PATH=/usr/bin:/bin");
+    env.push("LANG=C.UTF-8");
+    cmd.env = Option.Some { value: move env };
+    std.sys.timeout(mut cmd, 5000000000u64);
+    let child = try { std.sys.spawn_stdin(cmd)? } catch {
+        _ => fail CallError { message: "unconfirmed: SDK did not start; recover on original owner" },
+    };
+    let line = request.clone();
+    line.push("\n");
+    let wrote = try { child.write_all(line)?; true } catch { _ => false };
+    if !wrote {
+        child.abort();
+        fail CallError { message: "unconfirmed: SDK input failed; recover on original owner" }
+    };
+    let out = try { child.close()? } catch {
+        _ => fail CallError { message: "unconfirmed: SDK transport failed; recover on original owner" },
+    };
+    if !(out.status is std.sys.Exit.Code { code: 0 }) || out.stdout.len > 1048576 || out.stderr.len > 1048576 {
+        fail CallError { message: "unconfirmed: SDK process failed or reply too large; recover on original owner" }
+    };
+    let lines = std.text.split(out.stdout, "\n");
+    if lines.len() != 3 || lines[0] != "{\"ready\":true}" || lines[2] != "" {
+        fail CallError { message: "unconfirmed: unexpected framing; recover on original owner" }
+    };
+    try { decode_reply(lines[1])? } catch {
+        std.json.Bad { .. } => fail CallError { message: "unconfirmed: malformed reply; recover on original owner" },
+        std.Malformed { .. } => fail CallError { message: "unconfirmed: malformed reply; recover on original owner" },
+        _ => ?,
+    }
+}
+
+priv fn decode_reply(line: str) -> str fails { std.json.Bad, std.Malformed, CallError } {
+    let result = std.json.Cursor.new(line);
+    let raw = result.raw()?;
+    if raw.len != line.len {
+        fail CallError { message: "unconfirmed: unexpected reply suffix; recover on original owner" }
+    };
+    let fields = std.json.Cursor.new(line);
+    if !(fields.next_field()? is Option.Some(_)) || !(fields.next_field()? is Option.None) {
+        fail CallError { message: "unconfirmed: unexpected reply envelope; recover on original owner" }
+    };
+    let error = result.opt_str("error")?;
+    if error is Option.Some(value) {
+        fail CallError { message: "Janus returned: $value; reconcile an uncertain mutation" }
+    };
+    result.field("result")?.raw()?.to_str()?
+}
+
+@derive(Copy)
+pub enum Order { Min, Max }
+@derive(Copy)
+pub enum Action { Adopt, Undo }
+
+pub fn Client.state(c: Client) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    call(c, "{\"op\":\"state\",\"args\":[]}")?
+}
+pub fn Client.history(c: Client) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    call(c, "{\"op\":\"history\",\"args\":[]}")?
+}
+pub fn Client.resume(c: Client) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    call(c, "{\"op\":\"resume\",\"args\":[]}")?
+}
+priv fn envelope(op: str, args: str) -> str {
+    "{\"op\":\"$op\",\"args\":[$args]}"
+}
+pub fn Client.inspect(c: Client, id: str) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    call(c, envelope("inspect", std.json.encode(id)))?
+}
+pub fn Client.review(c: Client, choices: str, metric: str, order: Order) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    let q = std.json.Cursor.new(choices);
+    if !(q.kind()? is std.json.Kind.Array) || q.raw()?.len != choices.len {
+        fail CallError { message: "not dispatched: expected one JSON alternatives array" }
+    };
+    let o = if order is .Min { "min" } else { "max" };
+    call(c, envelope("review", "$choices,${std.json.encode(metric)},\"$o\""))?
+}
+pub fn Client.approve_keyed(c: Client, id: str, index: u64, key: str) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    if key.len == 0 { fail CallError { message: "not dispatched: missing approval key" } };
+    call(c, envelope("approveKeyed", "${std.json.encode(id)},$index,${std.json.encode(key)}"))?
+}
+pub fn Client.undo_keyed(c: Client, id: str, key: str, parent: str) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    if key.len == 0 || parent.len == 0 { fail CallError { message: "not dispatched: missing reversal or approval key" } };
+    call(c, envelope("undoKeyed", "${std.json.encode(id)},${std.json.encode(key)},${std.json.encode(parent)}"))?
+}
+pub fn Client.recover(c: Client, id: str, action: Action, key: str) -> str needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    if key.len == 0 { fail CallError { message: "not dispatched: missing recovery key" } };
+    let a = if action is .Adopt { "adopt" } else { "undo" };
+    call(c, envelope("recover", "${std.json.encode(id)},\"$a\",${std.json.encode(key)}"))?
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "janus_local"
+    caps: [.Process]
+}

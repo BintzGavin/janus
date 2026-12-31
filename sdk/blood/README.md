@@ -1,0 +1,28 @@
+# Janus Blood source SDK
+
+The native Blood library calls a trusted, local Janus registered-project SDK. It does not require external Blood packages or a native service socket. It works with application-owned JSON and SQLite providers through the same receipt protocol used by the Python, JavaScript, Rust and Portal clients.
+
+This is a source workspace, not a bundled Blood toolchain or a registry release. The source was tested with official Blood 0.0.28 and Clang 19.1.7 on Linux x86-64, Python 3.12.16 and Node 24.24.0. Blood remains an early pre-alpha compiler; other versions and platforms have not been qualified here.
+
+The reusable package is `lib`. The example is a separate member with only a local path dependency. An application using the package inside a shared Blood workspace grants the library `.Process`; the application retains its own state, schema and approval decisions. Example:
+
+```blood
+let client = janus_local.Client {
+    launcher: "/absolute/path/to/janus/sdk/janus",
+    target: "/absolute/path/to/target.json",
+    owner: "recorded-original-owner",
+};
+let current = client.state()?;
+```
+
+The methods `state`, `history`, `resume`, `inspect`, `review`, `approve_keyed`, `undo_keyed` and `recover` return the JSON result as text. `review` accepts a trusted one-line JSON alternatives array, a metric and an `Order`. The caller supplies a unique operation key and explicit approval after reviewing the state difference. Persist the original owner, review ID, chosen index and key before dispatching a mutation. If the response is lost, stop writing and use `recover` with the original key; do not automatically replay the mutation. Undo requires a separate key and the original approval key. See [the common client guide](../../CLIENTS.md).
+
+From the repository root, using an installed Blood and Clang toolchain:
+
+```sh
+python3 -BS qa/blood-source.py "$(command -v blood)"
+```
+
+That test builds the actual example, checks malformed/ambiguous replies and a five-second child deadline, and exercises both disposable providers. It performs a review, keyed adoption, cross-client Python receipt recovery, reversal, wrong-owner and missing-key controls, and a genuine committed adoption whose reply is deliberately suppressed. It recovers exactly one revision advance before reversing.
+
+The method starts one SDK child per operation, with a minimal environment and a five-second run budget. Requests and accepted replies are limited to 1 MiB, but the Blood standard library may capture up to its 128 MiB default per stream before the adapter rejects oversized output. Its captured text decoder is lossy; use only a trusted launcher emitting valid UTF-8 and the registered SDK framing. This is not a sandbox or a transport for hostile programs. A trusted launcher can explicitly select the installed Node/Python runtime if needed. Use the persistent Janus client for throughput-sensitive operations.

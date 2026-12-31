@@ -1,0 +1,54 @@
+namespace janus_example;
+
+priv fn run(client: janus_local.Client, request: str) -> str needs { std.sys.Process }
+    fails { janus_local.CallError, std.json.Bad, std.Malformed } {
+    let root = std.json.Cursor.new(request);
+    if root.raw()?.len != request.len {
+        fail janus_local.CallError { message: "not dispatched: expected one complete JSON object" }
+    };
+    let fields = root;
+    if !(fields.next_field()? is Option.Some(_)) || !(fields.next_field()? is Option.Some(_)) || !(fields.next_field()? is Option.None) {
+        fail janus_local.CallError { message: "not dispatched: expected exactly op and args" }
+    };
+    let op = root.field("op")?.as_str()?;
+    let args = root.field("args")?;
+    let elems = args;
+    let count: u64 = 0;
+    while elems.next_elem()? is Option.Some(_) { count = count+1 };
+    if op == "state" && count == 0 { return client.state()? };
+    if op == "history" && count == 0 { return client.history()? };
+    if op == "resume" && count == 0 { return client.resume()? };
+    if op == "inspect" && count == 1 { return client.inspect(args.index(0)?.as_str()?)? };
+    if op == "review" && count == 3 {
+        let order = args.index(2)?.as_str()?;
+        if order != "min" && order != "max" { fail janus_local.CallError { message: "not dispatched: invalid order" } };
+        return client.review(args.index(0)?.raw()?.to_str()?,args.index(1)?.as_str()?,
+            if order == "min" { janus_local.Order.Min } else { janus_local.Order.Max })?
+    };
+    if op == "approveKeyed" && count == 3 {
+        return client.approve_keyed(args.index(0)?.as_str()?,args.index(1)?.as_u64()?,args.index(2)?.as_str()?)?
+    };
+    if op == "undoKeyed" && count == 3 {
+        return client.undo_keyed(args.index(0)?.as_str()?,args.index(1)?.as_str()?,args.index(2)?.as_str()?)?
+    };
+    if op == "recover" && count == 3 {
+        let action = args.index(1)?.as_str()?;
+        if action != "adopt" && action != "undo" { fail janus_local.CallError { message: "not dispatched: invalid action" } };
+        return client.recover(args.index(0)?.as_str()?,if action == "adopt" { janus_local.Action.Adopt } else { janus_local.Action.Undo },args.index(2)?.as_str()?)?
+    };
+    fail janus_local.CallError { message: "not dispatched: unsupported operation or wrong arity" }
+}
+
+pub fn main() fails { janus_local.CallError, std.json.Bad, std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args();
+        if args.len() != 4 { fail janus_local.CallError { message: "usage: launcher target owner request" } };
+        let client = janus_local.Client { launcher: args[0].clone(), target: args[1].clone(), owner: args[2].clone() };
+        let value = try { run(client, args[3])? } catch {
+            janus_local.CallError { message } => { std.sys.Stdio.eprintln(message); fail janus_local.CallError { message } },
+            _ => ?,
+        };
+        std.sys.Stdio.write_out(value)?;
+        std.sys.Stdio.write_out("\n")?;
+    }
+}

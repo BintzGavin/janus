@@ -114,6 +114,10 @@ The [native Portal client](examples/portal-client/README.md) calls one bounded o
 
 Use the [Rust path-dependency crate](sdk/rust/README.md) for a native registered-project client with explicit approval keys and exact receipt recovery. It builds offline without dependencies and has been checked against both JSON and SQLite, including real committed writes with deliberately lost replies. It is not a native socket or registry package.
 
+## Blood source client
+
+The [Blood source workspace](sdk/blood/README.md) includes a reusable native client library and separate example with no external Blood package dependencies. It was tested with Blood 0.0.28 and Clang 19 against both registered application providers, including cross-client receipt recovery and a committed write whose reply was deliberately lost. This is a trusted local source SDK, not arbitrary process or socket integration.
+
 ## Programming surface
 
 Use `with janus.client(target) as c` or `const c = await client(target)` with `await c.close()` in a finally block. Use one request at a time. Await all JS methods. For a TypeScript application import the installed `janus.mjs` with its adjacent `janus.d.mts`. An example declaration is `const c = await client<{policy:string},{cost:number,ok:boolean},{revision:number}>(target)`. Generics describe trusted payloads. They do not validate data.

@@ -38,7 +38,7 @@ To integrate the SDK with a registered application, use the [Python and JavaScri
 python3 -BS "$REPO/qa/cross-client-source.py"
 ```
 
-Both application views must return to their original values, apart from their advancing revisions. No native binaries or service socket are required. The [native Portal source client](examples/portal-client/README.md) supports the same registered applications via a bounded local SDK process, including lost-reply recovery. The [TypeScript client guide](CLIENTS.md#typescript-from-a-source-checkout) includes strict static checks and an executable typed source integration on Node 24. The [Rust path-dependency SDK](sdk/rust/README.md) is dependency-free and verified against both registered providers, including lost-reply recovery.
+Both application views must return to their original values, apart from their advancing revisions. No native binaries or service socket are required. The [native Portal source client](examples/portal-client/README.md) supports the same registered applications via a bounded local SDK process, including lost-reply recovery. The [TypeScript client guide](CLIENTS.md#typescript-from-a-source-checkout) includes strict static checks and an executable typed source integration on Node 24. The [Rust path-dependency SDK](sdk/rust/README.md) is dependency-free and verified against both registered providers, including lost-reply recovery. The [Blood source SDK](sdk/blood/README.md) is a source workspace with native typed operations, verified against both registered providers and lost-reply recovery.
 
 ## Source and releases
 
