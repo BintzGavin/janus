@@ -2,6 +2,8 @@
 
 Janus coordinates explicit alternatives over application-owned state. Applications retain their own business logic and storage through cooperating providers.
 
+Use the [canonical Janus source repository](https://github.com/BintzGavin/janus). The [PyPI `janus` queue library](https://pypi.org/project/janus/) and [Janus reversible language](https://topps.diku.dk/pirc/?id=janus) are separate projects.
+
 ## Run the source baseline
 
 - Read [README](README.md), [Compose](COMPOSE.md), and [client guide](CLIENTS.md). From the clone root with Python 3.12+ and Node 24, run:

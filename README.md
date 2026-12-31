@@ -4,6 +4,8 @@ An application execution layer for comparing alternatives before committing a st
 
 Git lets you branch code. Janus explores what different implementations would do to the same application-owned state. Your application keeps its data and business logic. Through a cooperating provider, Janus compares alternatives, records the choice you explicitly adopt, recovers its receipt and can reverse supported changes.
 
+Use the [canonical Janus source repository](https://github.com/BintzGavin/janus). The [PyPI `janus` queue library](https://pypi.org/project/janus/) and [Janus reversible language](https://topps.diku.dk/pirc/?id=janus) are separate projects.
+
 ## Try a local policy experiment
 
 Requirements: Linux, Python 3.12+ and Node 24. The core client runs from source and requires no native dependency installation. Clone this repository. From the clone root, set the absolute launcher path and create a scratch directory:
