@@ -6,10 +6,11 @@ Git lets you branch code. Janus explores what different implementations would do
 
 ## Try a local policy experiment
 
-Requirements: Linux, Python 3.12+ and Node 24. The core client runs from source and requires no native dependency installation. Clone this repository, then run the following in a scratch directory:
+Requirements: Linux, Python 3.12+ and Node 24. The core client runs from source and requires no native dependency installation. Clone this repository. From the clone root, set the absolute launcher path and create a scratch directory:
 
 ```sh
-J="$(pwd)/sdk/janus"
+REPO="$(pwd)"
+J="$REPO/sdk/janus"
 WORK=$(mktemp -d)
 cd "$WORK"
 "$J" compose start json home
@@ -23,16 +24,16 @@ Janus creates a new local energy planner and compares several policies without a
 
 For a SQLite-backed repair planner instead, use `"$J" compose start sqlite repairs` in a fresh directory. [The Compose guide](COMPOSE.md) explains how to edit a policy, compare, explicitly approve, recover and undo the result. Use trusted local application data and code.
 
-Run the checked-in disposable source smoke from the repository root:
+Run the checked-in disposable source smoke from any directory:
 
 ```sh
-sh qa/source-smoke.sh
+sh "$REPO/qa/source-smoke.sh"
 ```
 
 It exercises comparison, approval, recovery and reversal for both Node JSON and SQLite, without network access or native binaries.
 
 ## Source and releases
 
-This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.
+This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. To compile the C11-compatible client yourself, see [Building the native client](BRIDGE.md). The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.
 
 Janus is language-independent. [Portal](https://github.com/BintzGavin/portal) is its companion native systems language, not a prerequisite.

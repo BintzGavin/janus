@@ -4,11 +4,11 @@ Compose runs the current draft, each policy alone and both orders of every pair.
 
 ## First use
 
-The following examples use an installed `local/current/janus` launcher. For a source checkout, use the absolute path to `sdk/janus` instead. After setting up the [source launcher](README.md), run one of these commands in a directory outside the software prefix. Each creates a **new** folder with editable source files, a local application, its project descriptor and a first review. No network or external action is involved.
+For a source checkout, first set `J` to the absolute path to `sdk/janus` from the clone root and create a scratch directory. For an installed release kit, set `J` to the absolute path to `local/current/janus`. All examples below use that launcher. Each creates a **new** folder with editable source files, a local application, its project descriptor and a first review. No network or external action is involved.
 
 ```sh
-local/current/janus compose start json home
-local/current/janus compose start sqlite repairs
+"$J" compose start json home
+"$J" compose start sqlite repairs
 ```
 
 The JSON exercise schedules five household loads. Bill is in hundredths of a cent and peak is the largest hourly import in Wh. The SQLite exercise schedules 24 repairs. Lower cost wins and overtime must stay at or below 90 minutes. Edit the policy files in the new directory and run `compare` again.
@@ -18,7 +18,7 @@ The compact table uses zero-based indices. The delta is relative to row 0. The m
 Copy the **id** from the home review into ID. The separate **pin** identifies the evidence. Inspect branch 6, which favors lower imports over the cheapest schedule.
 
 ```sh
-j=local/current/janus
+j="$J"
 p=home/project.json
 ID=replace_with_home_review_id
 "$j" compose diff "$p" "$ID" 6
@@ -73,9 +73,9 @@ All cooperating business writers increment the revision once in the same commit.
 
 Use one to six policies. Each path gets a fresh draft. Order is min or max. Store deterministic rules with no mutable dependencies, external imports beyond a fixed runtime, clocks or side effects. Programs execute with the user's permissions. The session cannot isolate untrusted code or reverse outside effects. JSON allows 240,000 encoded input bytes per review, including embedded evidence. Other provider limits apply. SQLite allows 8 MiB per evidence bundle. Its evidence write precedes review creation and may leave an unattached record after interruption. History grows without automatic pruning.
 
-## Use the installed SDK
+## Use the SDK from source or an installed slot
 
-For Node, import the module from the selected slot. Keep a session while issuing serial calls. The CLI launches Node for each JSON operation.
+For Node, import the module from the selected slot. In a source checkout, substitute the absolute path to `sdk/janus_compose.mjs` for the installed import below. Keep a session while issuing serial calls. The CLI launches Node for each JSON operation.
 
 ```js
 import {session} from './local/current/janus_compose.mjs'
@@ -86,7 +86,7 @@ try {
 } finally { s.close() }
 ```
 
-For Python use an isolated interpreter with the selected slot first on the import path. Supply an idle dedicated application connection with default transaction control.
+For Python use an isolated interpreter with the selected slot first on the import path. In a source checkout, substitute the absolute path to the `sdk` directory. Supply an idle dedicated application connection with default transaction control.
 
 ```python
 import sys
