@@ -106,6 +106,10 @@ sdk/janus via study/target.json undoKeyed "$DECISION" reverse-001 dispatch-001
 sdk/janus via study/target.json recover "$DECISION" undo reverse-001
 ```
 
+## Portal source client
+
+The [native Portal client](examples/portal-client/README.md) calls one bounded operation on the same registered application SDK, using the original owner and request key. It has actual JSON and SQLite source qualification, including lost-reply recovery. It does not require the optional persistent socket-based Pipe client.
+
 ## Programming surface
 
 Use `with janus.client(target) as c` or `const c = await client(target)` with `await c.close()` in a finally block. Use one request at a time. Await all JS methods. For a TypeScript application import the installed `janus.mjs` with its adjacent `janus.d.mts`. An example declaration is `const c = await client<{policy:string},{cost:number,ok:boolean},{revision:number}>(target)`. Generics describe trusted payloads. They do not validate data.

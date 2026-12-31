@@ -1,0 +1,7 @@
+use "../../sdk/janus.portal" as janus;
+fn main()->i64{
+ if argc()!=5{eprint("usage: janus-portal LAUNCHER TARGET PINNED_OWNER REQUEST_JSON\n");return 64;}
+ let r:result<str>=janus::call(arg(1),arg(2),arg(3),arg(4));
+ if !is_ok(r){eprint(error(r));eprint("\nDo not retry a mutation after an unconfirmed reply.\n");return 2;}
+ print(value(r));print("\n");return 0;
+}

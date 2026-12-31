@@ -1,0 +1,35 @@
+// One operation per local source SDK subprocess. A missing reply is uncertain.
+fn line_end(s:str)->i64{
+ var i:i64=0;while i<len(s){if byte(s,i)==10{return i;}i=i+1;}return -1;
+}
+fn op_text(d:json_doc)->result<str>{
+ let op:i64=jdoc_get(d,0,"op")?;
+ if jdoc_kind(d,op)?!=3{return err<str>("expected operation text");}
+ return jdoc_text(d,op);
+}
+pub fn call(launcher:str,target:str,owner:str,request:str)->result<str>{
+ if len(launcher)==0||len(target)==0||len(owner)==0||byte(launcher,0)!=47||byte(target,0)!=47{return err<str>("absolute launcher and target plus pinned owner required");}
+ if len(request)==0||len(request)>=1048576||line_end(request)>=0{return err<str>("expected one bounded JSON request without newline");}
+ let d:json_doc=jdoc_parse(request)?;
+ if jdoc_size(d,0)?!=2||jdoc_kind(d,jdoc_get(d,0,"args")?)?!=4{return err<str>("expected op and args");}
+ let op:str=op_text(d)?;
+ if !(eq(op,"state")||eq(op,"history")||eq(op,"review")||eq(op,"resume")||eq(op,"inspect")||eq(op,"recover")||eq(op,"approveKeyed")||eq(op,"undoKeyed")){return err<str>("unsupported operation");}
+ let args:vec_str=vec_str();
+ push_str(args,"stream");push_str(args,target);push_str(args,owner);
+ let result:result<ProcessResult>=process_communicate(launcher,args,concat(request,"\n"),5000,1048576);
+ if !is_ok(result){return err<str>("unconfirmed Janus call; inspect or recover on original owner");}
+ let child:ProcessResult=value(result);
+ if child.timed_out||child.output_limited||child.signal!=0||child.exit_code!=0{return err<str>("unconfirmed Janus call; inspect or recover on original owner");}
+ let output:str=child.stdout;let first:i64=line_end(output);
+ if first<0 || !eq(slice(output,0,first),"{\"ready\":true}"){return err<str>("unconfirmed Janus reply; inspect or recover on original owner");}
+ let reply:str=slice(output,first+1,len(output));let last:i64=line_end(reply);
+ if last<0||last!=len(reply)-1{return err<str>("unconfirmed Janus reply; inspect or recover on original owner");}
+ let body:json_doc=jdoc_parse(slice(reply,0,last))?;
+ if jdoc_size(body,0)?!=1{return err<str>("unconfirmed Janus reply; inspect or recover on original owner");}
+ let error_node:result<i64>=jdoc_get(body,0,"error");
+ if is_ok(error_node){
+  if jdoc_kind(body,value(error_node))?!=3{return err<str>("unconfirmed Janus error; inspect or recover on original owner");}
+  return err<str>(concat("Janus error: ",jdoc_text(body,value(error_node))?));
+ }
+ return jdoc_serialize(body,jdoc_get(body,0,"result")?);
+}
