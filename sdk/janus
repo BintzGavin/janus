@@ -1,0 +1,20 @@
+#!/bin/sh
+dir=$(dirname "$0") || exit 1
+if [ "$1" = compose ]; then
+    shift
+    exec python3 -IBS "$dir/janus_compose_cli.py" "$@"
+fi
+# The probe only reads the descriptor, never a request or service. Both
+# clients pin the owner again. Once picked, exec has no retry path.
+if [ "$#" = 4 ] && [ "$1" = stream ] && [ "$4" = --prefer-pipe ]; then
+    if [ -x "$dir/januspipe" ]; then
+        "$dir/januspipe" "$2" "$3" --check-target </dev/null
+        case $? in
+            0) exec "$dir/januspipe" "$2" "$3" ;;
+            3) : ;;
+            *) echo 'Pipe preflight failed. Inspect the installation.' >&2; exit 2 ;;
+        esac
+    fi
+    set -- stream "$2" "$3"
+fi
+exec python3 -BS "$dir/janus.py" "$@"

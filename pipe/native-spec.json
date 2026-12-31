@@ -1,0 +1,10 @@
+{"format":1,"bindings":[{
+ "scope":"project","package_sha256":null,"source":"native/wire.c","header":"native/wire.h",
+ "pkg_config":[],"defines":[],"objects":[],
+ "resources":{"NativeLink":{"tag":"Link","drop":"wire_drop"}},
+ "symbols":{
+  "wire_dial":{"parameters":["str"],"result":"result<NativeLink>"},
+  "wire_next":{"parameters":["NativeLink"],"result":"result<str>"},
+  "wire_exchange":{"parameters":["NativeLink","str"],"result":"result<str>"}
+ }
+}]}

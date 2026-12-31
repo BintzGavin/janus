@@ -1,0 +1,47 @@
+use "protocol.portal" as j;
+extern "local" fn wire_dial(path:str)->result<NativeLink>;
+extern "local" fn wire_exchange(link:NativeLink,frame:str)->result<str>;
+extern "local" fn wire_next(link:NativeLink)->result<str>;
+fn serve()->result<i64>{
+ if argc()!=3{return err<i64>("expected TARGET.json PINNED_OWNER");}
+ let owner:str=arg(2);
+ let path:str=j::endpoint(arg(1),owner)?;
+ arena{
+  let link:NativeLink=wire_dial(path)?;
+  if !j::hello(wire_exchange(link,"")?,owner)?{return err<i64>("wrong service owner or protocol");}
+  let input:stdin_reader=stdin_open()?;
+  var seq:i64=0;
+  print("{\"ready\":true}\n");flush();
+  while true{arena{
+   let raw:str=stdin_read_line(input,1048576)?;
+   if len(raw)==0{break;}
+   if byte(raw,len(raw)-1)!=10{return err<i64>("incomplete frame");}
+   seq=seq+1;
+   let q:j::Query=j::request(raw,owner,seq)?;
+   var reply:str=wire_exchange(link,q.frame)?;
+   if byte(reply,len(reply)-1)!=10{
+    let b:buffer=buffer_new();
+    buffer_append(b,reply);
+    while byte(reply,len(reply)-1)!=10{
+     reply=wire_next(link)?;
+     buffer_append(b,reply);
+    }
+    reply=buffer_take(b);
+   }
+   let out:str=j::reply(reply,owner,seq,q)?;
+   print(out);print("\n");flush();
+  }}
+  let closed:i64=stdin_close(input)?;
+ }
+ return ok<i64>(0);
+}
+fn main()->i64{
+ if argc()==4&&eq(arg(3),"--check-target"){
+  let t:result<str>=j::endpoint(arg(1),arg(2));
+  if is_ok(t){return 0;}
+  return 3;
+ }
+ let r:result<i64>=serve();
+ if !is_ok(r){eprint(error(r));eprint("\nUnconfirmed calls require inspection on the same owner. Never resend automatically.\n");return 2;}
+ return value(r);
+}

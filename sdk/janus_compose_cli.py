@@ -1,0 +1,143 @@
+"""One CLI for the two local Compose providers. No transport selection or retries."""
+import contextlib,json,os,sqlite3,subprocess,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent
+sys.path.insert(0,str(ROOT))
+from janus import VERSION
+from janus_compose import Session
+from compose_model import require,freeze,evaluate,quote,module,digest,epoch,encode
+HELP="""Janus Compose   •   compare trusted policies on one local draft
+  janus compose start json DIR       new energy project and first review
+  janus compose start sqlite DIR     new repair project and first review
+  preview STORE FILE PLAN            read-only trial on an existing app
+  init STORE FILE PLAN PROJECT       enroll once and write a new descriptor
+  attach STORE FILE PLAN PROJECT OWNER   reconnect to an existing Compose owner
+  compare PROJECT [--fresh]          record another comparison
+  diff PROJECT ID INDEX              inspect exact proposed change
+  approve PROJECT ID INDEX KEY       explicit selection
+  recover PROJECT ID adopt|undo KEY  look up a confirmed receipt
+  undo PROJECT ID NEW_KEY APPROVAL_KEY
+  history PROJECT | state PROJECT | replay PROJECT ID | export PROJECT ID
+STORE is json or sqlite. PROJECT is project.json. Use --full for complete results.
+After a lost reply, recover using the same ID and key. Never resend automatically."""
+def read(p):return json.loads(Path(p).read_text())
+def plans(cfg):
+    plan=Path(cfg['plan'])
+    spec=read(plan)
+    require(spec['schema']=='compose.sqlite/1' and type(spec['policies'])is list,'expected compose.sqlite/1')
+    return plan.parent/spec['app'],[plan.parent/file for file in spec['policies']]
+def sql(cfg,op,args,fresh):
+    path=Path(cfg['file'])
+    mode='ro' if op in ('preview','attach','recover','history','diff','state','replay','export')else 'rw'
+    with contextlib.closing(sqlite3.connect(path.as_uri()+'?mode='+mode,uri=True))as db:
+        require(db.execute('PRAGMA journal_mode').fetchone()[0]=='delete','expected SQLite delete journal')
+        if mode=='rw':db.execute('PRAGMA synchronous=FULL')
+        if op in ('preview','init','attach'):
+            app,files=plans(cfg)
+            require(type(epoch(db)) is int and epoch(db)>=0,'expected epoch row 1 and nonnegative revision')
+            frozen=freeze(db,app,files)
+            if op=='preview':
+                b=evaluate(frozen)
+                qs=[quote(v)for v in b['variants']]
+                choices=[i for i,q in enumerate(qs)if q['ok_for_adoption']]
+                winner=(min if b['order']=='min'else max)(choices,key=lambda i:qs[i][b['metric']],default=None)
+                return dict(pin=digest(b),revision=b['revision'],metric=b['metric'],order=b['order'],maximum=b.get('maximum',{}),quotes=qs,winner=winner)
+            cfg=dict(cfg,app=str(app.resolve()),adapter=digest(frozen['app']))
+            if op=='init':
+                require(not db.execute("SELECT 1 FROM sqlite_schema WHERE name GLOB 'janus_*' OR name GLOB 'trial_*'").fetchone(),'existing metadata, inspect and attach with original owner')
+        app=Path(cfg['app'])
+        require(digest(app.read_text())==cfg['adapter'],'restore the original SQLite app module')
+        with contextlib.closing(Session(db,app,owner=cfg.get('owner'),create=op=='init')) as s:
+            if op in ('init','attach'):return dict(cfg,owner=s.owner)
+            if op=='compare':
+                target,files=plans(cfg)
+                require(target.resolve()==app,'plan changed application')
+                prior=None if fresh else next(iter(s.history()[::-1]),{}).get('id')
+                return s.compare(files,reuse=prior)
+            if op=='export':return s.evidence(*args)
+            if op=='replay':return dict(id=args[0],matches=True,pin=digest(s.evidence(*args,rerun=True)))
+            if op=='diff':
+                b=s.evidence(args[0])
+                return dict(pin=digest(b),index=args[1],maximum=b.get("maximum",{}),**b['variants'][args[1]])
+            return getattr(s,op)(*args)
+def run(cfg,op,args=(),fresh=False):
+    require(cfg['schema']=='compose.project/1'and cfg['store']in ('json','sqlite'),'expected Compose project')
+    if cfg['store']=='sqlite':return sql(cfg,op,args,fresh)
+    req=dict(cfg=cfg,op=op,args=args,fresh=fresh)
+    p=subprocess.run(['node',ROOT/'compose_node.mjs'],input=encode(req),capture_output=True,text=True)
+    require(p.returncode==0,p.stderr.strip()or 'Node reply unavailable')
+    return json.loads(p.stdout)
+def setup(store,file,plan,project,owner=None):
+    require(not os.path.lexists(project),'use a new descriptor path')
+    cfg=dict(schema='compose.project/1',file=str(Path(file).resolve(strict=True)),plan=str(Path(plan).resolve(strict=True)),store=store)
+    if owner is not None:
+        require(bool(owner),'supply original trusted owner')
+        cfg['owner']=owner
+    with Path(project).open('x')as out:
+        cfg=run(cfg,'attach'if owner is not None else 'init')
+        out.write(encode(cfg)+'\n');out.flush();os.fsync(out.fileno())
+    return cfg
+def start(store,directory):
+    root=Path(directory)
+    require(store in ('json','sqlite'),'choose json or sqlite')
+    root.mkdir(mode=0o700)
+    for name,text in read(ROOT/'compose_examples.json')[store].items():
+        (root/name).write_text(text)
+    file=root/'state.json'
+    if store=='sqlite':
+        file=root/'state.db'
+        with contextlib.closing(sqlite3.connect(file))as db:
+            db.executescript('CREATE TABLE epoch(id INTEGER PRIMARY KEY,revision INTEGER);INSERT INTO epoch VALUES(1,0)')
+            with db:module((root/'app.py').read_text()).seed(db,41)
+    project=root/'project.json'
+    cfg=setup(store,file,root/'plan.json',project)
+    return dict(project=str(project),**run(cfg,'compare'))
+def short(r,op):
+    if op in ('init','attach'):return dict(store=r['store'],owner=r['owner'])
+    if op in ('start','preview','compare'):
+        metric=r['metric']
+        limits=r['maximum']
+        seen={}
+        def row(i,q):
+            outcome=q.get('outcome',q['effect'])
+            first=seen.setdefault(outcome,i)
+            ok=q.get('eligible',q.get('ok_for_adoption'))
+            reason='unchanged' if not q['changed'] else 'eligible' if ok else 'over limit' if any(q[k]>n for k,n in limits.items()) else 'app veto'
+            return [i,q['strategy'],q[metric],q[metric]-r['quotes'][0][metric],*(q[k]for k in limits),reason,first if first!=i else None]
+        why='no eligible change' if r['winner'] is None else r['order']+' '+metric+' among eligible changes, first in a tie'
+        return dict(**{k:r[k]for k in ('project','id','pin','revision','metric','order','winner','reused')if k in r},
+                    maximum=limits,selection=why,columns=['index','strategy','value','delta',*limits,'status','sameAs'],rows=[row(i,q)for i,q in enumerate(r['quotes'])])
+    if op in ('recover','approve','undo'):
+        return dict(id=r['id'],revision=r['state']['revision'],stateHash=digest(r['state']),input=r['input'],parent=r['parent'])
+    return r
+def main(argv):
+    if not argv or argv[0] in ('help','--help','-h'):return print(HELP)
+    op,*args=argv
+    opts={a for a in args if a.startswith('--')}
+    args=[a for a in args if a not in opts]
+    sizes=dict(version=0,start=2,preview=3,init=4,attach=5,compare=1,diff=3,approve=4,recover=4,undo=4,history=1,state=1,replay=2,export=2)
+    require(len(args)==sizes.get(op) and opts<=({'--full','--fresh'}if op=='compare'else{'--full'}),'see janus compose help')
+    if op=='version':r=dict(version=VERSION,project='compose.project/1',providers=['json','sqlite'])
+    elif op=='start':r=start(*args)
+    elif op=='preview':
+        store,file,plan=args
+        r=run(dict(schema='compose.project/1',store=store,file=str(Path(file).resolve(strict=True)),plan=str(Path(plan).resolve(strict=True))),op)
+    elif op in ('init','attach'):r=setup(*args)
+    else:
+        project,*rest=args
+        if op in ('approve','diff'):
+            require(rest[1].isascii() and rest[1].isdigit(),'use a nonnegative index')
+            rest[1]=int(rest[1])
+        cfg=read(project)
+        require(cfg.get('owner'),'expected original owner')
+        r=run(cfg,op,rest,'--fresh'in opts)
+    print(encode(r if '--full'in opts else short(r,op)))
+if __name__=='__main__':
+    os.umask(0o077)
+    try:main(sys.argv[1:])
+    except Exception as e:
+        op=sys.argv[1] if len(sys.argv)>1 else ''
+        detail={'error':str(e)}
+        if op in ('approve','undo'):detail['next']='If outcome is uncertain, recover with the original project, review, action and request key before any further write.'
+        if op in ('start','init','attach'):detail['next']='Inspect the data and any partial descriptor. Never repeat enrollment to discover an owner.'
+        print(encode(detail),file=sys.stderr);sys.exit(1)

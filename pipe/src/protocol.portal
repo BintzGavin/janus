@@ -1,0 +1,90 @@
+// Local JSONL API. The serial client alone sets sequence and owner.
+pub record Query { frame:str; id:str; action:str; key:str; }
+fn text(d:json_doc,p:i64,k:str)->result<str>{
+ let n:i64=jdoc_get(d,p,k)?;
+ if jdoc_kind(d,n)?!=3{return err<str>("expected text");}
+ return jdoc_text(d,n);
+}
+fn argtext(d:json_doc,p:i64,i:i64)->result<str>{
+ let n:i64=jdoc_at(d,p,i)?;
+ if jdoc_kind(d,n)?!=3{return err<str>("expected string argument");}
+ return jdoc_text(d,n);
+}
+pub fn endpoint(path:str,owner:str)->result<str>{
+ let d:json_doc=jdoc_parse(try_read_file(path)?)?;
+ if len(owner)==0||jdoc_size(d,0)?!=3||!eq(text(d,0,"owner")?,owner)||!eq(text(d,0,"schema")?,"janus.target/1"){
+  return err<str>("wrong target or owner");
+ }
+ return text(d,0,"socket");
+}
+fn header(d:json_doc,owner:str)->result<bool>{
+ return ok<bool>(eq(text(d,0,"protocol")?,"janus.ipc/1")&&eq(text(d,0,"owner")?,owner));
+}
+pub fn hello(line:str,owner:str)->result<bool>{
+ let d:json_doc=jdoc_parse(line)?;
+ return ok<bool>(jdoc_size(d,0)?==2&&header(d,owner)?);
+}
+pub fn request(raw:str,owner:str,seq:i64)->result<Query>{
+ let d:json_doc=jdoc_parse(raw)?;
+ let op:str=text(d,0,"op")?;
+ let a:i64=jdoc_get(d,0,"args")?;
+ if jdoc_size(d,0)?!=2||jdoc_kind(d,a)?!=4{return err<Query>("expected op and args");}
+ let n:i64=jdoc_size(d,a)?;
+ var valid:bool=(eq(op,"state")||eq(op,"resume")||eq(op,"history"))&&n==0;
+ if eq(op,"inspect")&&n==1{valid=true;}
+ if eq(op,"review")&&(n==2||n==3){valid=true;}
+ if (eq(op,"approveKeyed")||eq(op,"undoKeyed"))&&n==3{valid=true;}
+ if eq(op,"recover")&&n==3{
+  let id:str=argtext(d,a,0)?;
+  let act:str=argtext(d,a,1)?;
+  let key:str=argtext(d,a,2)?;
+  if len(key)==0||(!eq(act,"adopt")&&!eq(act,"undo")){return err<Query>("invalid receipt lookup");}
+  let src:str=concat("{\"op\":\"inspect\",\"args\":[",concat(jdoc_serialize(d,jdoc_at(d,a,0)?)?,"]}"));
+  let frame:str=pack(jdoc_parse(src)?,owner,seq)?;
+  return ok<Query>(Query(frame,id,act,key));
+ }
+ if !valid{return err<Query>("unsupported operation or arity");}
+ return ok<Query>(Query(pack(d,owner,seq)?,"","",""));
+}
+fn pack(d:json_doc,owner:str,seq:i64)->result<str>{
+ let u:i64=jdoc_add(d,0,"protocol",3,"janus.ipc/1")?;
+ let v:i64=jdoc_add(d,0,"owner",3,owner)?;
+ let w:i64=jdoc_add(d,0,"seq",2,i64_text(seq))?;
+ let line:str=concat(jdoc_serialize(d,0)?,"\n");
+ if len(line)>1048576{return err<str>("request exceeds 1 MiB with protocol fields, not dispatched");}
+ return ok<str>(line);
+}
+fn event(d:json_doc,p:i64,q:Query,owner:str)->result<str>{
+ if !eq(text(d,p,"id")?,q.id)||!eq(text(d,p,"owner")?,owner){
+  return err<str>("wrong receipt identity");
+ }
+ let keys:result<i64>=jdoc_get(d,p,"requests");
+ let missing:str="{\"error\":\"no matching confirmed receipt\"}";
+ if !is_ok(keys){return ok<str>(missing);}
+ let key:result<str>=text(d,value(keys),q.action);
+ if !is_ok(key)||!eq(value(key),q.key){return ok<str>(missing);}
+ let e:i64=jdoc_get(d,p,q.action)?;
+ if jdoc_kind(d,e)?!=1{return ok<str>(missing);}
+ if eq(q.action,"undo")&&!eq(text(d,e,"parent")?,text(d,jdoc_get(d,p,"adopt")?,"id")?){
+  return err<str>("wrong recovery parent");
+ }
+ return success(jdoc_serialize(d,e)?);
+}
+pub fn reply(line:str,owner:str,seq:i64,q:Query)->result<str>{
+ let d:json_doc=jdoc_parse(line)?;
+ let s:i64=jdoc_get(d,0,"seq")?;
+ if !header(d,owner)?||jdoc_size(d,0)?!=4||jdoc_kind(d,s)?!=2||!eq(jdoc_text(d,s)?,i64_text(seq)){
+  return err<str>("unexpected response");
+ }
+ let e:result<i64>=jdoc_get(d,0,"error");
+ if is_ok(e){
+  if jdoc_kind(d,value(e))?!=3{return err<str>("unexpected error");}
+  return ok<str>(concat("{\"error\":",concat(jdoc_serialize(d,value(e))?,"}")));
+ }
+ let p:i64=jdoc_get(d,0,"result")?;
+ if len(q.action)>0{return event(d,p,q,owner);}
+ return success(jdoc_serialize(d,p)?);
+}
+fn success(body:str)->result<str>{
+ return ok<str>(concat("{\"result\":",concat(body,"}")));
+}

@@ -1,0 +1,6 @@
+{
+  "clients/NOTICE.md": "9af1eba9852dad9e6dd96648065948bdaa818cfc7770e1308becf3f68c8741c3",
+  "clients/janus.h": "68bddc1e9134903d8a2c6685efc2cf56b678f3441f89a1ce4e0b01bf08b1d751",
+  "clients/libjanus_local.so.1": "bde11d67dafe53a0f192c3c0bc27cb6d8094aaa5be46e4e4429c800394ed38d9",
+  "clients/swirlcreative_janus_local-0.2.0rc10+bridge.1-py3-none-any.whl": "01d6ba77aafb82c2ace52f6d3f76d7ee48f9c5cd7fe8b1a4149ed9d8f911923d"
+}

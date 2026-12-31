@@ -2,10 +2,37 @@
 
 An application execution layer for comparing alternatives before committing a state change.
 
-Git lets you branch code. Janus aims to make it possible to explore what different implementations would do to the same application-owned state.
+Git lets you branch code. Janus explores what different implementations would do to the same application-owned state. Your application keeps its data and business logic. Through a cooperating provider, Janus compares alternatives, records the choice you explicitly adopt, recovers its receipt and can reverse supported changes.
 
-The application keeps its business logic and storage. Janus coordinates proposals and comparisons through cooperating providers, records the selected result, and provides a way to recover or reverse supported decisions. This is distinct from automatically snapshotting arbitrary processes or storage.
+## Try a local policy experiment
+
+Requirements: Linux, Python 3.12+ and Node 24. The core client runs from source and requires no native dependency installation. Clone this repository, then run the following in a scratch directory:
+
+```sh
+J="$(pwd)/sdk/janus"
+WORK=$(mktemp -d)
+cd "$WORK"
+"$J" compose start json home
+```
+
+Janus creates a new local energy planner and compares several policies without applying any business change. The output contains the review ID, constraints, scores and winning eligible draft. Use the returned review ID and index to inspect the proposed change:
+
+```sh
+"$J" compose diff home/project.json REVIEW_ID INDEX
+```
+
+For a SQLite-backed repair planner instead, use `"$J" compose start sqlite repairs` in a fresh directory. [The Compose guide](COMPOSE.md) explains how to edit a policy, compare, explicitly approve, recover and undo the result. Use trusted local application data and code.
+
+Run the checked-in disposable source smoke from the repository root:
+
+```sh
+sh qa/source-smoke.sh
+```
+
+It exercises comparison, approval, recovery and reversal for both Node JSON and SQLite, without network access or native binaries.
+
+## Source and releases
+
+This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. The source-only path above does not need them. The optional LevelDB provider requires an independently installed `classic-level` driver; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.
 
 Janus is language-independent. [Portal](https://github.com/BintzGavin/portal) is its companion native systems language, not a prerequisite.
-
-Source-release preparation is underway.

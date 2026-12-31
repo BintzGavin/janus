@@ -1,0 +1,1 @@
+{"schema":"janus.app/1","store":"sqlite","file":"fleet.db","app":"app.py","socket":"app.sock","contract":"depot/1"}

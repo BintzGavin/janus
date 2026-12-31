@@ -1,0 +1,109 @@
+# Compare policy changes on one draft
+
+Compose runs the current draft, each policy alone and both orders of every pair. You can inspect the exact proposed result and save one choice. Approval applies that saved result without running the policies again. Each review keeps its input, source, scores and outcome digests. Only explicit approval changes the business draft.
+
+## First use
+
+The following examples use an installed `local/current/janus` launcher. For a source checkout, use the absolute path to `sdk/janus` instead. After setting up the [source launcher](README.md), run one of these commands in a directory outside the software prefix. Each creates a **new** folder with editable source files, a local application, its project descriptor and a first review. No network or external action is involved.
+
+```sh
+local/current/janus compose start json home
+local/current/janus compose start sqlite repairs
+```
+
+The JSON exercise schedules five household loads. Bill is in hundredths of a cent and peak is the largest hourly import in Wh. The SQLite exercise schedules 24 repairs. Lower cost wins and overtime must stay at or below 90 minutes. Edit the policy files in the new directory and run `compare` again.
+
+The compact table uses zero-based indices. The delta is relative to row 0. The maximums apply to the named columns. Status identifies unchanged, eligible or rejected changes. A number in `sameAs` points to the first identical draft, even when different strategies produced it. Equal scores alone do not make drafts identical. Winner ranks eligible changes. Keeping the current state is always an option.
+
+Copy the **id** from the home review into ID. The separate **pin** identifies the evidence. Inspect branch 6, which favors lower imports over the cheapest schedule.
+
+```sh
+j=local/current/janus
+p=home/project.json
+ID=replace_with_home_review_id
+"$j" compose diff "$p" "$ID" 6
+"$j" compose replay "$p" "$ID"
+```
+
+Only if you choose that draft, issue the approval with a fresh request key.
+
+```sh
+"$j" compose approve "$p" "$ID" 6 choose-1
+```
+
+If the reply is uncertain, stop writing. Look up the original request on the original owner. If no confirmed receipt matches, preserve the data and reconcile application state and history. Never resend a mutation automatically.
+
+```sh
+"$j" compose recover "$p" "$ID" adopt choose-1
+"$j" compose history "$p"
+```
+
+A separate reversal takes a new key and the approval key. A later business change prevents it. Undo restores the earlier draft, advances the revision and links the reversal to the first receipt.
+
+```sh
+"$j" compose undo "$p" "$ID" withdraw-1 choose-1
+"$j" compose recover "$p" "$ID" undo withdraw-1 --full
+```
+
+Use `compare PROJECT` for a new review. The previous review supplies results only for matching state, revision, rules, runtime and relevant sources. Use `--fresh` to recalculate. A new review supersedes pending choices. Add `--full` for complete quotes or receipts. `export PROJECT ID` includes sensitive code and input data. Replay uses saved source. All sources must be trusted.
+
+## Bring a local application
+
+Use a private backup or disposable copy first. The application owner authorizes schema additions, review retention and each business change. Start from the editable plan and module examples above. Use a separate descriptor for each store. Below, replace the paths with those for your own JSON draft or substitute sqlite and the corresponding database and plan.
+
+```sh
+"$j" compose preview json draft.json plan.json
+"$j" compose init json draft.json plan.json draft.project.json
+"$j" compose compare draft.project.json
+```
+
+Preview reads the application without enrollment or business writes. Init authorizes one enrollment and creates a descriptor. Save the owner independently. The descriptor pins the provider and owner and uses absolute paths. Enrollment and descriptor creation are separate writes. On interruption inspect the original files, preserve partial records and use the original trusted owner to reconnect. `attach STORE FILE PLAN NEW_PROJECT EXPECTED_OWNER` checks an already enrolled Compose document or database and writes only a new descriptor. It does not convert arbitrary Janus projects or translate between providers.
+
+| Profile | Required application boundary |
+|---|---|
+| json | One dedicated regular file, nonnegative integer revision, one writable JSON field, simple objects with printable ASCII keys, arrays, well-formed strings, safe integers and null or booleans. Enrollment adds _janus metadata and a persistent adjacent lock. All writers preserve metadata, share the lock and atomically replace the document. |
+| sqlite | One local SQLite database in delete journal mode with synchronous FULL, an epoch table with id 1 and a nonnegative revision, and declared plain tables with integer key first. Use simple lowercase names and null, text or integer values. No triggers, references, external indexes, generated columns or dependencies on update order. Enrollment adds janus_ and trial_ tables. |
+
+All cooperating business writers increment the revision once in the same commit. Use one owner and serial operations. No arbitrary process or database capture. These local sessions do not use Peer, Pipe, LevelDB, network listeners, native clients or a separate wheel.
+
+### Declare policies
+
+* JSON plans use `compose.json/1`. Specify write, score, metric, order, optional maximum and a policies object mapping names to module paths. Each self-contained ES module exports a default synchronous function. A policy takes frozen state and a measure function and returns a replacement value for the writable field. Scoring returns named integer metrics. Invalid business data should throw.
+* SQLite plans use `{"schema":"compose.sqlite/1","app":"app.py","policies":["a.py","b.py"]}`. The application declares tables, write, metric, order and optional maximum. Its score(db) returns integer metrics and a boolean ok. Each policy supplies run(db,app) on the isolated in-memory copy. The saved diff can change only declared writable tables. Keep the trusted app module fixed and available. Only the starter generator needs a seed function.
+
+Use one to six policies. Each path gets a fresh draft. Order is min or max. Store deterministic rules with no mutable dependencies, external imports beyond a fixed runtime, clocks or side effects. Programs execute with the user's permissions. The session cannot isolate untrusted code or reverse outside effects. JSON allows 240,000 encoded input bytes per review, including embedded evidence. Other provider limits apply. SQLite allows 8 MiB per evidence bundle. Its evidence write precedes review creation and may leave an unattached record after interruption. History grows without automatic pruning.
+
+## Use the installed SDK
+
+For Node, import the module from the selected slot. Keep a session while issuing serial calls. The CLI launches Node for each JSON operation.
+
+```js
+import {session} from './local/current/janus_compose.mjs'
+const s = await session(file, {owner})
+try {
+  const review = await s.compare(plan)
+  console.log(review.id, review.quotes)
+} finally { s.close() }
+```
+
+For Python use an isolated interpreter with the selected slot first on the import path. Supply an idle dedicated application connection with default transaction control.
+
+```python
+import sys
+sys.path.insert(0, "local/current")
+from janus_compose import Session
+s = Session(db, "app.py", owner=owner)
+try:
+    review = s.compare(["a.py", "b.py"], reuse=previous_id)
+    print(review["id"], review["quotes"])
+finally:
+    s.close()
+```
+
+Use None for previous_id on the first Python comparison. Both sessions expose evidence(id), history(), state(), approve(id,index,key), recover(id,action,key) and undo(id,new_key,approval_key). For exact replay use `await s.replay(id)` in Node or `s.evidence(id,rerun=True)` in Python. Keep the original runtime and source set. Approval and reversal receipts belong to the application owner.
+
+## Backup and software changes
+
+Stop writers and reconcile outstanding requests. Keep the complete application database or JSON file with all metadata, project descriptor, owner record, plan, app and policy files together in a protected backup. Use the application's consistent backup procedure. The registered-project backup command does not cover Compose. Preserve the lock inode while an owner is active.
+
+RC13 has no integrated Compose command. Pause Compose activity during software rollback. Return to the verified RC14 slot or reinstall that exact candidate, check the original owner and recover by key before continuing. Uninstall moves software only. It never retires the application's review history, rolls back drafts or removes metadata.

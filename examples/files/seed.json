@@ -1,0 +1,1 @@
+{"revision":23,"title":"Field guides","capacity":12,"files":[{"id":"lift","zone":"A","size":8,"use":16},{"id":"filters","zone":"B","size":5,"use":11},{"id":"wiring","zone":"B","size":5,"use":10},{"id":"valves","zone":"C","size":4,"use":8},{"id":"tools","zone":"B","size":2,"use":3}],"queue":[{"batch":"older","files":["site-map"]}],"notes":"Keep original metadata"}

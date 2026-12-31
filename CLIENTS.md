@@ -1,0 +1,125 @@
+> This source checkout includes client source and the direct SDK launcher. Optional packaged native clients are not bundled here. See the root README for the tested source-only entry points.
+
+# Client guide · private RC14
+
+For local policy experiments, use the separate [Compose session APIs](COMPOSE.md). They run directly on the owning host and require no socket.
+
+The stable subset for RC6 through RC14 is `janus.target/1` with one owner and one absolute project or socket path. Review, state, history, resume, inspection, approval, undo and the two keyed operations retain their wire names on `janus.ipc/1`. RC7 adds a client-side keyed receipt lookup using the existing inspection operation. This adds no write and no new server capability. The private release does not promise indefinite compatibility.
+
+For a C application or the isolated Python service wheel, see [Optional service clients](BRIDGE.md). The remainder of this guide uses the original private SDK.
+
+The separate [Peer preview](PEER.md) uses an explicit Node API and test identities. The commands below retain their standard local behavior.
+
+## Open one stream
+
+From the installation parent, use the first command for the standard SDK or add the optional flag in the second command. The third command requires native Pipe. Run one at a time. Keep the owner ID recorded at enrollment separately from the descriptor.
+
+```sh
+local/current/janus stream "$TARGET" "$OWNER"
+```
+
+```sh
+local/current/janus stream "$TARGET" "$OWNER" --prefer-pipe
+```
+
+```sh
+local/current/januspipe "$TARGET" "$OWNER"
+```
+
+The flag is for callers of the JSON Lines launcher. Existing Python and JS functions keep their transports. A short native process reads only the descriptor with stdin set to /dev/null. A recognized socket target selects the installed Portal client. A project, missing executable permission or descriptor outside that probe's accepted form goes to the SDK for full validation. Other probe failures stop startup. Both clients check the supplied owner before use. Use immutable descriptors on private disk. No reconnect follows a connection or operation failure.
+
+Each native exchange has one five-second socket deadline covering all blocks. The input line and outgoing request each have a 1 MiB limit. Include the protocol fields and newline when budgeting. The maximum socket reply is 8 MiB. Parsing occurs after reassembly. Portal also caps a document at 262,144 nodes and depth 256. Keep ordinary Janus inputs within the application limits. If parsing or delivery fails after dispatch, the outcome is uncertain. The client returns complete JSON results and stays open across operations. The application controls its own processes.
+
+Wait for `{"ready":true}`. Send one complete JSON object per line. Wait for `result` or `error` before sending the next line. End input between calls to close. For the field-guide service, compare three options by score.
+
+```json
+{"op":"state","args":[]}
+{"op":"review","args":[[{"order":"usage"},{"order":"density"},{"order":"small"}],"score","max"]}
+{"op":"history","args":[]}
+```
+
+Use `inspect` with the returned ID to check the inputs and quotes. Only an approved eligible index can be adopted. Save the owner, review ID, chosen index and a unique request key durably outside this process before issuing the write. The following lines show the message shapes. Replace the placeholders. Use index 1 only when explicitly approved. Each subsequent mutation needs its own approval.
+
+```json
+{"op":"inspect","args":["REVIEW_ID"]}
+{"op":"approveKeyed","args":["REVIEW_ID",1,"APPROVAL_KEY"]}
+{"op":"recover","args":["REVIEW_ID","adopt","APPROVAL_KEY"]}
+{"op":"undoKeyed","args":["REVIEW_ID","UNDO_KEY","APPROVAL_KEY"]}
+{"op":"recover","args":["REVIEW_ID","undo","UNDO_KEY"]}
+```
+
+## Switch without replay
+
+- Choose the SDK upfront for dense or slow responses. If the service itself exceeds its limits, pause and resolve that with the application owner. See [supported sizes](README.md#supported-scope). Both clients use the same JSON shapes for the seven operations above and `resume`. The native client checks the same socket protocol and keys. The SDK also supports registered project targets.
+- If a keyed approval is stale, send `{"op":"resume","args":[]}` and compare the new revision. A new decision requires fresh approval.
+- After interruption or an unexplained error, stop writes. Reopen the **same owner** using the SDK stream. Send only the appropriate `recover` request with the original ID and key. If the review ID itself is unknown, start with `history` and `inspect`. A missing receipt leaves the outcome unresolved. Retain the original request journal. Never automatically replay a mutation.
+- A confirmed undo must reference the prior adoption event as parent. The undo request uses the original approval **key** as its third argument. Canceling the client cannot cancel a committed operation.
+
+Run `examples/files/compare.py` as shown in the [quickstart](README.md) for a working switch from native approval to SDK recovery.
+
+## Make one isolated project
+
+Keep the original SDK import local to this isolated process. Do not add the SDK directory to a shared Python environment. The optional wheel uses a distinct import and serves socket targets only.
+
+From a clean extraction after installing `local`, create a dispatch project and pin its returned owner. This is separate from the original seed.
+
+```sh
+umask 077
+mkdir study
+python3 -BS examples/depot/depot.py seed study/start.db
+python3 -IBS - <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, str(Path("local/current").resolve()))
+import janus
+project=Path("study/work").resolve()
+meta=janus.register(project,"examples/depot/spec.json","study/start.db")
+target=dict(schema="janus.target/1",owner=meta["owner"],project=str(project))
+Path("study/target.json").write_text(json.dumps(target))
+with janus.client(target) as c:
+    choices=json.loads(Path("examples/depot/choices.json").read_text())
+    h=c.review(choices,"cost","min")
+    print(h["id"],h["winner"],h["quotes"])
+PY
+local/current/janus via study/target.json history
+```
+
+This creates a review, without adopting any schedule. Read all quotes. An approved choice may be any eligible zero-based index. The example command below uses index zero on this specific seed. Run it only after approving that choice and recording the decision ID and a unique request key outside the application.
+
+```sh
+read -r -p 'Approved decision ID: ' DECISION
+export DECISION
+node --input-type=module <<'JS'
+import {client} from './local/current/janus.mjs'
+const c=await client('study/target.json')
+try {
+  console.log(await c.approveKeyed(process.env.DECISION,0,'dispatch-001'))
+} finally { await c.close() }
+JS
+local/current/janus via study/target.json recover "$DECISION" adopt dispatch-001
+```
+
+On an explicit reversal, persist a **new** key. The parent argument is the adoption request key. Compare the returned event's parent with the adoption event ID.
+
+```sh
+local/current/janus via study/target.json undoKeyed "$DECISION" reverse-001 dispatch-001
+local/current/janus via study/target.json recover "$DECISION" undo reverse-001
+```
+
+## Programming surface
+
+Use `with janus.client(target) as c` or `const c = await client(target)` with `await c.close()` in a finally block. Use one request at a time. Await all JS methods. For a TypeScript application import the installed `janus.mjs` with its adjacent `janus.d.mts`. An example declaration is `const c = await client<{policy:string},{cost:number,ok:boolean},{revision:number}>(target)`. Generics describe trusted payloads. They do not validate data.
+
+| Python | JS and TS | Purpose |
+|---|---|---|
+| `state()` | `state()` | Current application view |
+| `review(inputs,metric,order)` | same | Persist comparison, max by default |
+| `resume()` | same | Re-evaluate the latest open review if its state changed |
+| `history()` | same | List recommendations and superseded status |
+| `inspect(id)` | same | Inputs, quotes, original view, request keys and committed events |
+| `approve_keyed(id,i,key)` | `approveKeyed(id,i,key)` | Apply a specific unchanged eligible choice |
+| `undo_keyed(id,newKey,parentKey)` | `undoKeyed(id,newKey,parentKey)` | Reverse an unchanged adoption |
+| `recover(id,action,key)` | same | Read the exact original adopt or undo event, or raise if unavailable |
+| `approve(id,i)` and `undo(id)` | same | Legacy unkeyed calls. Inspect these by ID |
+
+An ordinary approval can return a replacement review with `changed:true`. No new selection is authorized by this. A stale keyed approval refuses. Use `resume()`, inspect the new review, and seek a fresh decision. A missing response is uncertain. Stop writes, reconnect to the same owner and use `recover` or `inspect`. Never retry automatically. Missing evidence cannot establish absence of a commit. An archived review cannot authorize new changes. See [the operator limits](OPERATIONS.md).

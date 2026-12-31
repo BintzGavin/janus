@@ -1,0 +1,6 @@
+Janus
+Copyright 2026 Swirl Creative LLC
+
+Original Janus source is distributed under the Apache License, Version 2.0. The earlier Link, Desk, SDK and Compose components were developed as part of the Janus project and preserve their compatible application protocols.
+
+This source checkout does not distribute optional prebuilt Pipe, native client library or Python wheel. CPython, Node, SQLite, host toolchain and system libraries, OpenSSL for the optional Peer example, and separately installed classic-level (optional LevelDB provider) retain their own licenses and notices. Review linked and copied dependencies when producing additional artifacts.
