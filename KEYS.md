@@ -6,9 +6,37 @@ Compare proposed actions against an application's existing LevelDB keys. A singl
 
 Use one cooperating Node application on the Linux x86-64 host in README. It owns one ClassicLevel handle with UTF-8 keys and JSON values. Stop other writers before enrollment. All later writers must use the same provider queue. Keep the database outside the software prefix.
 
-Supply an **existing trusted absolute package directory** for classic-level 3.0.0 with Node 24.22.3. The tested glibc prebuild is `prebuilds/linux-x64/classic-level.node`, 480,800 bytes, SHA-256 `48843c7375f755db2b80d37bc26b075b74df584820b26dd1dc9cd7b323575143`. See `provenance.json` under `keys.external` for the observed JavaScript dependencies. Selection checks the package name, version, native file digest, Node build and loaded native path. The operator must verify the JavaScript package and its dependencies separately. Selection executes code from that trusted directory.
+Supply an **existing trusted absolute package directory** for classic-level 3.0.0 with Node 24.22.3. The tested glibc prebuild is `prebuilds/linux-x64/classic-level.node`, 480,800 bytes, SHA-256 `48843c7375f755db2b80d37bc26b075b74df584820b26dd1dc9cd7b323575143`. This source checkout does not bundle the driver or its JavaScript dependencies. Selection checks the package name, version, native file digest, Node build and loaded native path. The operator must verify the JavaScript package and its dependencies separately. Selection executes code from that trusted directory.
 
-## Run the shipping example
+## Compare policies on a sparse LevelDB snapshot (source checkout)
+
+The optional Compose Keys interface compares alternative deterministic key-edit policies against a single real LevelDB snapshot. It reads only keys actually requested by the policies, rather than copying every record in the database. The comparison reports the precise diff and retains evidence for replay, approval and reversal. The existing JSON and SQLite Compose flows do not require this driver.
+
+From a new scratch directory, using the absolute source checkout path and the pinned driver described above:
+
+```sh
+export CLASSIC_LEVEL=/absolute/path/to/classic-level
+J=/absolute/path/to/janus/sdk/janus
+"$J" compose keys demo draft
+```
+
+The demo seeds a synthetic invoice ledger and copies its policies into `draft/policies`. It makes no external payments. Use the returned review ID and index to inspect changes:
+
+```sh
+"$J" compose keys diff draft/project.json REVIEW_ID INDEX
+"$J" compose keys replay draft/project.json REVIEW_ID
+"$J" compose keys approve draft/project.json REVIEW_ID INDEX REQUEST_KEY
+"$J" compose keys recover draft/project.json REVIEW_ID adopt REQUEST_KEY
+"$J" compose keys undo draft/project.json REVIEW_ID NEW_REQUEST_KEY REQUEST_KEY
+```
+
+For your own closed, disposable application ledger, `janus compose keys init project.json LEDGER_DIRECTORY PLAN_JSON` enrolls one owner; `compare project.json` creates a review. `compare project.json PREVIOUS_ID` can reuse unchanged policies only when their dependencies and revision still match. Use the example plan for top-level read/write prefixes, policies and integer scores. The interface also supports `history`, `export` and `recover`.
+
+For an existing open application-owned handle, import `driver` and `open` from `keys/compose/compose.mjs`. Supply the driver, manifest and original owner; reserve the metadata prefix at enrollment. All writes must use the same provider queue. The policy modules execute with the application's process permissions; only trusted deterministic modules are supported. An unchanged revision is required for reversal. This is an optional local experimental source path, not a sandbox, a distributed transaction, an arbitrary process checkpoint, or a power-loss guarantee. No implicit driver download occurs.
+
+The native behavioral regression check from the source checkout is `node keys/compose-checks.mjs` with the pinned driver. It checks snapshot isolation, stale approval/reversal, policy reuse against a fresh result and recovery after a process exits following a synchronized batch before replying.
+
+## Run the shipping example (installed release kit)
 
 From the extracted JanusLocal directory after installing to local, set CLASSIC_LEVEL to the existing absolute directory containing the driver's package.json.
 

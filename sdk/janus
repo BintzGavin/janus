@@ -2,6 +2,10 @@
 dir=$(dirname "$0") || exit 1
 if [ "$1" = compose ]; then
     shift
+    if [ "$1" = keys ]; then
+        shift
+        exec node "$dir/../keys/compose/cli.mjs" "$@"
+    fi
     exec python3 -IBS "$dir/janus_compose_cli.py" "$@"
 fi
 # The probe only reads the descriptor, never a request or service. Both

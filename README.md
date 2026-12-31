@@ -33,6 +33,6 @@ It exercises comparison, approval, recovery and reversal for both Node JSON and 
 
 ## Source and releases
 
-This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. The source-only path above does not need them. The optional LevelDB provider requires an independently installed `classic-level` driver; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.
+This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.
 
 Janus is language-independent. [Portal](https://github.com/BintzGavin/portal) is its companion native systems language, not a prerequisite.

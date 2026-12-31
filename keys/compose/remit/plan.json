@@ -1,0 +1,8 @@
+{
+  "schema":"compose.keys/1",
+  "read":["batch/","open/","incoming/","due/","assigned/"],
+  "write":["due/","incoming/","assigned/"],
+  "metric":"value","order":"max","maximum":{"conflicts":0},
+  "policies":{"reference":"reference.mjs","exact":"exact.mjs","oldest":"oldest.mjs"},
+  "score":"score.mjs"
+}

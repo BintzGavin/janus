@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import {isAbsolute,join} from 'node:path'
 import {randomUUID} from 'node:crypto'
-import {hash,raw,check,num,record} from '../jh1.mjs'
+import {hash,raw,check,num,record} from '../sdk/jh1.mjs'
 export const version='0.2.0-rc.14', protocol='janus.local/1'
 const token=()=>randomUUID().replaceAll('-','')
 const status=r=>r.undo?'reversed':r.adopt?'adopted':'prepared'

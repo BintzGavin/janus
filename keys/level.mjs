@@ -1,7 +1,7 @@
 // One open ClassicLevel. All application writers and all sessions use this same queue.
 import {randomUUID} from 'node:crypto'
 import {localSession} from './engine.mjs'
-import {raw,hash,check,num,record} from '../jh1.mjs'
+import {raw,hash,check,num,record} from '../sdk/jh1.mjs'
 export {listen} from './async_service.mjs'
 
 const leased=new WeakSet()

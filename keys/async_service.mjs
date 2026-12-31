@@ -3,7 +3,7 @@
 import net from 'node:net'
 import {lstatSync,statSync} from 'node:fs'
 import {dirname,isAbsolute} from 'node:path'
-import {check} from '../jh1.mjs'
+import {check} from '../sdk/jh1.mjs'
 const protocol='janus.ipc/1'
 const ops={state:[0],review:[2,3],history:[0],inspect:[1],approve:[2],approveKeyed:[3],undoKeyed:[3],resume:[0],undo:[1]}
 const requestLimit=1024*1024,responseLimit=requestLimit*8
