@@ -170,3 +170,60 @@ The executable helper reads exactly one bounded UTF-8 LF request and EOF, then c
 The helper does not serve HTTP, authenticate the client, own transactions, enforce a process deadline, or retry a mutation. A callback failure or incomplete acknowledgement is not a definite negative commit result: publish no success acknowledgement, reopen the original owner and recover the original request key before another mutation. The executable transport supplies its own deadline. Callbacks are synchronous; the application chooses how to integrate them with an async server.
 
 The [warehouse example](examples/executable-storage/warehouse.py) now uses this helper with a real normalized SQLite transaction. Run `python3 -BS qa/storage-handler.py` for strict frame and acknowledgement controls and `node qa/executable-storage.mjs` for the actual separate-process storage and recovery path.
+
+## Node storage producers
+
+A Node application can implement the same executable or already-bounded HTTP
+wire without hand-written NDJSON framing. Use the installed Compose exports:
+
+```js
+import { serveExecutableStorage } from '@swirlcreative/janus/compose'
+
+// Your application-owned callbacks can return promises. They own the
+// consistent projection and atomic state+journal compare-and-swap.
+await serveExecutableStorage({
+  read: () => store.read(),
+  commit: (prior, next) => store.commit(prior, next)
+})
+```
+
+For an HTTP integration, authenticate and authorize in your application and
+enforce the exported `STORAGE_LIMIT` (8 MiB including LF) during request
+reading. Pass the bounded `Uint8Array`/Buffer to
+`await handleStorageFrame(body, {read, commit})` and return HTTP 200 with
+`Content-Type: application/x-ndjson` and the resulting bytes only on success.
+The helper does not serve HTTP, authorize access, own transactions or retry.
+Both helpers await trusted sync or async storage callbacks. The stream helper
+waits for a complete bounded request **and EOF** before calling either
+callback, then waits for the Node Writable completion callback; write
+backpressure is not a short-write result.
+
+The producer rejects malformed UTF-8 or framing, duplicate JSON keys at any
+nesting (including escaped-equivalent keys), malformed snapshots, invalid
+Unicode, nonfinite or unsafe integer-valued numbers, negative zero, and
+non-JSON output. For portable JSON numbers use finite IEEE-754 numbers,
+safe integers for integer-valued numbers, and unsigned zero. JavaScript
+JSON serialization cannot preserve negative zero; the Node producer
+rejects it, including negative underflow parsed as negative zero, both
+on input and callback output. The existing Python producer is unchanged
+and may serialize negative zero, so do not use it for cross-language
+opaque numeric identities. Sign-sensitive or wider exact identities
+must be strings. Omit `meta` on an unenrolled
+read rather than serializing JavaScript `undefined` (the in-process
+`sqliteProjectionStore` returns an optional undefined `meta`; an application's
+wire read callback can explicitly omit that optional field). Preserve all
+other opaque fields through CAS. A commit callback must return exactly
+`true` after confirmed durable publication, or `false` after confirmed
+nonpublication. A thrown/rejected callback, incomplete write or lost response
+is an uncertain outcome to the client, never a synthesized negative ACK.
+Return an HTTP error or let the executable fail, then use original-owner and
+original-key recovery before another mutation. The caller/transport owns its
+deadline; the helper neither cancels application I/O nor provides a sandbox.
+
+The [Node warehouse example](examples/executable-storage/warehouse.mjs) uses
+the same normalized SQLite rows and journal as the Python executable example.
+Run `node qa/storage-handler.mjs` for strict frames and actual Writable
+completion/failure controls and `node qa/node-storage-producer.mjs` for the
+native executable/HTTP transaction, lost response and same-database
+Node/Python recovery evidence. The HTTP fixture is local loopback only, not
+an authenticated production server.

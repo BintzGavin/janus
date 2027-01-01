@@ -310,3 +310,16 @@ export function compareScenarios<
 export function executableDocumentStore<S extends RevisionState = DocumentState, R extends DocumentPair<S> = DocumentPair<S>>(executable:string,args?:readonly string[],options?:{timeoutMs?:number}):AsyncDocumentStorage<S,R>
 
 export function fetchDocumentStore<S extends RevisionState = DocumentState,R extends DocumentPair<S> = DocumentPair<S>>(endpoint:string,options?:{headers?:Readonly<Record<string,string>>;timeoutMs?:number}):AsyncDocumentStorage<S,R>
+
+/** Complete bounded storage request; a rejection never means definite CAS false.
+ * The application owns authentication, identity and the state+journal transaction. */
+export function handleStorageFrame<S extends RevisionState = DocumentState, R extends DocumentPair<S> = DocumentPair<S>>(frame:Uint8Array,storage:AsyncDocumentStorage<S,R>):Promise<Uint8Array>
+/** Node Writable completion callback (boolean return is backpressure). */
+export interface StorageByteOutput {
+  write(chunk: Uint8Array, callback: (error?: Error | null) => void): boolean
+}
+/** Read one bounded request and EOF, then write its sole confirmed acknowledgement.
+ * Streams and application callbacks are caller-owned; no deadline or retries. */
+export function serveExecutableStorage<S extends RevisionState = DocumentState, R extends DocumentPair<S> = DocumentPair<S>>(options:AsyncDocumentStorage<S,R>&{stdin?:AsyncIterable<Uint8Array>;stdout?:StorageByteOutput}):Promise<void>
+/** Byte cap including the trailing LF, for application-owned bounded HTTP reads. */
+export const STORAGE_LIMIT: 8388608
