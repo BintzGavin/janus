@@ -1,0 +1,60 @@
+{
+  "schema": "janus.decision-intents-source-qualification/1",
+  "base": "75bd30077b7861262eca64bb890975607b40e98a",
+  "scope": "Registered local JSON and SQLite owners; trusted dedicated application SQLite journal. Source and installed offline npm consumer. No service sockets or registry publication.",
+  "host": {
+    "python": "3.12.16",
+    "python_sqlite": "3.55.0",
+    "node": "v24.24.0",
+    "node_sqlite": "3.54.1"
+  },
+  "checks": {
+    "cross": {
+      "sha256": "0b2ca50c5c749ac15417683e172238f629538a35a40fca12957e2a5df9004cfc",
+      "actual_output": [
+        "json Python→Node post-commit crash→Python recovery; Node/Python actual concurrent claim; offline receipt; bidirectional undo; replacement and unrelated state unchanged",
+        "sqlite Python→Node post-commit crash→Python recovery; Node/Python actual concurrent claim; offline receipt; bidirectional undo; replacement and unrelated state unchanged",
+        "CROSS-LANGUAGE QUEUE PASS"
+      ],
+      "result": "passed"
+    },
+    "python": {
+      "sha256": "5a20a56b84221869fc4ee4f257276acc619fe02248886bb26e9b523ac0677968",
+      "actual_output": [
+        "json actual UI→worker commit/crash→original-key recovery→separate undo; receipt durable offline; replacement untouched",
+        "sqlite actual UI→worker commit/crash→original-key recovery→separate undo; receipt durable offline; replacement untouched",
+        "two real executor processes, one claim/provider mutation; explicit cleanup reversal",
+        "explicit staged/uncertain/confirmed UI queue, no automatic resend; exact durable provider receipts"
+      ],
+      "result": "passed"
+    },
+    "npm": {
+      "sha256": "d0b248f3a5b8b545903447ea54fba046e606cc4d02e3d3dc381aab1990d922c5",
+      "actual_output": [
+        "json Python→Node post-commit crash→Python recovery; Node/Python actual concurrent claim; offline receipt; bidirectional undo; replacement and unrelated state unchanged",
+        "sqlite Python→Node post-commit crash→Python recovery; Node/Python actual concurrent claim; offline receipt; bidirectional undo; replacement and unrelated state unchanged",
+        "CROSS-LANGUAGE QUEUE PASS",
+        "Offline npm package intent export PASS; 78 entries, 136074 bytes"
+      ],
+      "result": "passed"
+    },
+    "node-controls": {
+      "sha256": "0b51059415a9d43fbf3aee5b04995c7dcaa0a6c93b0875035ac380c21e570887",
+      "actual_output": [
+        "Node source negative controls PASS; explicit Unicode target, no provider access"
+      ],
+      "result": "passed"
+    }
+  },
+  "independent_review": "Scoped GO after trigger guard correction; both schema namespaces and immutable postclaim identity tested.",
+  "typescript_compile": "not run; compiler unavailable",
+  "source_sha256": {
+    "sdk/janus_intents.mjs": "5562e41748c4ffd1fe9defdd93590c0a99e93e010f723fc39e4a64d143abb66a",
+    "sdk/janus_intents.py": "d9b7123b1301c5253758edc88ee7dcf101320398cd9504aad6aca080f6ced107",
+    "sdk/janus_intents.d.mts": "aeb9cb9dd94978e3b5fd6bd132cd314f354f9bc17e9f5321fe648e702dace816",
+    "qa/decision-intents-cross.py": "ceb917f64638960c4f5e6ed71b8e97cd8434585a37bf90872680cdc61b3762d3",
+    "qa/decision-intents-node.mjs": "4e1d4792f9298095b3784b9228fbcfbcfbf6562e48b012a229d99ed6555e8913",
+    "qa/decision-intents-npm.py": "adc88ed3263934d73287867dd56d98afd33e13d804aec881ee154046a79f76ea",
+    "qa/decision-intents-node-controls.mjs": "ff0856eae14a33d98cf22a90b449b14d3f0cc7eab209662b563bf9fa6c2cdd7b"
+  }
+}

@@ -19,6 +19,10 @@
     "./compose": {
       "types": "./sdk/janus_compose.d.mts",
       "import": "./sdk/janus_compose.mjs"
+    },
+    "./intents": {
+      "types": "./sdk/janus_intents.d.mts",
+      "import": "./sdk/janus_intents.mjs"
     }
   },
   "bin": {

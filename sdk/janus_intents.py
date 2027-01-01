@@ -59,11 +59,15 @@ class DecisionJournal:
         self.db=db
         require(type(create)is bool,'explicit create flag required');self._ready()
         if create:
-            with self._write():db.execute(_CREATE)
+            with self._write(creating=True):db.execute(_CREATE)
+        self._schema()
+    def _schema(self):
+        db=self.db
         row=db.execute('SELECT sql FROM main.sqlite_schema WHERE type="table" AND name=?',(_TABLE,)).fetchone()
         require(row and row[0]==_CREATE,'missing or incompatible decision intent journal')
-        require(not db.execute('SELECT 1 FROM main.sqlite_schema WHERE type="trigger" AND tbl_name=?',(_TABLE,)).fetchone(),
-                'decision intent journal must have no triggers')
+        for schema in ('main','temp'):
+            require(not db.execute('SELECT 1 FROM '+schema+'.sqlite_schema WHERE type="trigger" AND tbl_name=?',(_TABLE,)).fetchone(),
+                    'decision intent journal must have no triggers')
     def _ready(self):
         db=self.db
         require(isinstance(db,sqlite3.Connection) and not db.in_transaction and db.isolation_level is not None
@@ -73,10 +77,13 @@ class DecisionJournal:
         require(db.execute('PRAGMA main.synchronous').fetchone()[0]>=2 and db.execute('PRAGMA main.journal_mode').fetchone()[0].lower() not in ('off','memory'),
                 'journal requires synchronous FULL/EXTRA and durable journal mode')
     @contextlib.contextmanager
-    def _write(self):
+    def _write(self,*,creating=False):
         self._ready()
         with self.db:
-            self.db.execute('BEGIN IMMEDIATE');yield
+            self.db.execute('BEGIN IMMEDIATE')
+            if not creating:self._schema()
+            yield
+            if creating:self._schema()
     @staticmethod
     def _decode(row):
         require(row,'unknown intent')
@@ -109,8 +116,8 @@ class DecisionJournal:
             a=self._get(ident)
             require(a['phase']=='staged','intent already claimed; reconcile, never redispatch')
             require(self.db.execute('UPDATE main.janus_client_intents SET phase="uncertain" WHERE id=? AND phase="staged"',(ident,)).rowcount==1,'intent already claimed')
-        a=self.get(ident);require(a['phase']=='uncertain','intent already confirmed; no dispatch')
-        return a
+        now=self.get(ident);require(now==dict(a,phase='uncertain'),'intent changed after claim; no dispatch')
+        return now
     @staticmethod
     def _receipt(a,c):
         require(c.owner==a['owner'],'different application owner')

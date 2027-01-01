@@ -275,7 +275,7 @@ The wheel includes the JavaScript sibling modules so registered Node owners and 
 
 Run `python3 -BS qa/python-source-package.py` with the local build tools already available. It builds and checks the wheel, installs it without an index into a fresh Python environment, uses installed Python and bundled Node clients for both registered app owners, exercises direct JSON and SQLite bindings, runs JSON Compose and parallel SQLite Compose against actual state, and confirms no collision with a pre-existing top-level module name. The qualification is on Linux rather than all platforms supported by an ordinary pure-Python wheel tag.
 
-## Durable application-side decision intents (Python, registered projects)
+## Durable application-side decision intents (registered projects)
 
 When a review UI and its executor are different processes, use
 `DecisionJournal` to retain explicit selections and request keys through
@@ -284,8 +284,8 @@ worker restarts. Import from `janus_intents` in source or from
 
 Use a dedicated caller-owned, idle file-backed SQLite connection with default
 transaction/row control and `PRAGMA synchronous=FULL`. The caller closes the
-connection. Create the journal once, then reopen without `create=True`.
-Do not manually edit its table or bypass its recorded request keys.
+connection. Create the journal once, then reopen without the creation flag.
+Do not manually edit its table, install triggers on it, or bypass its recorded request keys.
 
 ```python
 journal = DecisionJournal(db, create=True)
@@ -293,6 +293,28 @@ intent = journal.record_adoption(target_descriptor, review_id, selected_index)
 # In a separately invoked worker, reopen DecisionJournal(db).
 record = journal.dispatch(intent["id"])
 ```
+
+In Node 24 or later on the qualified Linux host, import
+`DecisionJournal` from `@swirlcreative/janus/intents` (the source entry is
+`sdk/janus_intents.mjs`). Pass a pinned registered-project target object,
+not a descriptor filename. The application owns the database connection.
+
+```js
+import { DatabaseSync } from 'node:sqlite'
+import { DecisionJournal } from '@swirlcreative/janus/intents'
+
+const db = new DatabaseSync('ui-intents.db')
+db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=10000')
+const journal = new DecisionJournal(db, { create: true })
+const intent = journal.recordAdoption(pinnedTarget, reviewId, selectedIndex)
+// In a separately invoked worker, reopen with new DecisionJournal(db).
+const record = await journal.dispatch(intent.id)
+db.close()
+```
+
+The same SQLite journal can be reopened by Python or Node. Do not pass a
+transaction-active connection. The Node class provides synchronous recording,
+`get`, `list` and `recordUndo`; `dispatch` and `reconcile` are asynchronous.
 
 Recording is separate from dispatch: it stores the caller's explicit choice
 and original registered-project descriptor, owner, review and fresh request
@@ -310,7 +332,7 @@ After a worker error or crash, do not redispatch. Use
 `journal.reconcile(id)` to read only the original owner, review, action
 and key. Missing evidence leaves the intent uncertain, including a crash
 before the provider call. This deliberately provides no automatic retry or
-fallback. An explicit reversal uses `journal.record_undo(adopt_intent_id)`
+fallback. An explicit reversal uses Python `journal.record_undo(adopt_intent_id)` or Node `journal.recordUndo(adoptIntentId)`
 and a separate dispatch with a new key and the exact original receipt parent.
 
 The first supported scope is registered local Node-owned JSON and Python-owned
@@ -323,6 +345,11 @@ Run `python3 -BS qa/decision-intents.py` for a real worker restart and
 receipt-recovery example. The fixture includes a committed mutation followed
 by child exit before local receipt recording, the original owner recovery,
 an explicit reversal and two competing worker processes.
+Run `python3 -BS qa/decision-intents-cross.py` to exercise both languages
+against real JSON and SQLite owners, including a Node worker exiting after
+provider commit but before local confirmation and competing Python/Node
+workers. `python3 -BS qa/decision-intents-npm.py` repeats this with the local
+npm package installed offline.
 
 ## Awaitable application-owned Python storage
 

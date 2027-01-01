@@ -34,7 +34,7 @@ sh "$REPO/qa/source-smoke.sh"
 
 It exercises comparison, approval, recovery and reversal for both Node JSON and SQLite, without network access or native binaries.
 
-To integrate the SDK with a registered application, use the [Python and JavaScript client guide](CLIENTS.md). The checked-in cross-client exercise runs both real application models: Python prepares a review, Node explicitly adopts the fixture choice, Python recovers and reverses it, and Node independently recovers both receipts.
+To integrate the SDK with a registered application, use the [Python and JavaScript client guide](CLIENTS.md). The checked-in cross-client exercise runs both real application models: Python prepares a review, Node explicitly adopts the fixture choice, Python recovers and reverses it, and Node independently recovers both receipts. For separately invoked UI and worker processes, the [durable decision journal](CLIENTS.md#durable-application-side-decision-intents-registered-projects) can use the same local SQLite file from Node or Python. [Cross-language qualification](qa/decision-intents-results.json) covers lost local confirmation, concurrent claims and explicit reversals.
 
 ```sh
 python3 -BS "$REPO/qa/cross-client-source.py"
