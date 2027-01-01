@@ -342,3 +342,10 @@ export async function bindJson(path,app,options){
   const {fileStore}=await import('./janus_document.mjs')
   return documentProvider(fileStore(path),app,options)
 }
+
+
+export async function bindSqliteDocument(db,app,options){
+  const {sqliteDocumentStore}=await import('./janus_sqlite_document.mjs')
+  const {table,id,...binding}=options
+  return documentProvider(sqliteDocumentStore(db,{table,id}),app,binding)
+}

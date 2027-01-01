@@ -48,3 +48,15 @@ export function listen(socket:string,provider:object):Promise<{close():Promise<v
 export function memoryProvider(initial:object,app:object,options?:object):Session<Data,Data,Data> & {update(fn:(draft:Data)=>void):Data}
 export function documentProvider(storage:object,app:object,options:{contract:string;create?:boolean;gate?:string;clock?:string}):ReturnType<typeof memoryProvider>
 export function bindJson(path:string,app:object,options:{contract:string;create?:boolean;gate?:string;clock?:string}):Promise<ReturnType<typeof memoryProvider>>
+
+
+export interface SQLiteDocumentConnection {
+ readonly isTransaction:boolean
+ exec(sql:string):void
+ prepare(sql:string):{
+  all(...values:string[]):Record<string,unknown>[]
+  run(...values:string[]):{changes:number|bigint}
+ }
+}
+export function bindSqliteDocument(db:SQLiteDocumentConnection,app:object,
+  options:{table:string;id:string;contract:string;create?:boolean;gate?:string;clock?:string}):Promise<ReturnType<typeof memoryProvider>>

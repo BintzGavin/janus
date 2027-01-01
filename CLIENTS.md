@@ -147,3 +147,38 @@ The first command checks valid SDK calls and expected compile-time refusals for 
 | `approve(id,i)` and `undo(id)` | same | Legacy unkeyed calls. Inspect these by ID |
 
 An ordinary approval can return a replacement review with `changed:true`. No new selection is authorized by this. A stale keyed approval refuses. Use `resume()`, inspect the new review, and seek a fresh decision. A missing response is uncertain. Stop writes, reconnect to the same owner and use `recover` or `inspect`. Never retry automatically. Missing evidence cannot establish absence of a commit. An archived review cannot authorize new changes. Keep the original owner, decision ID and mutation keys until the outcome is reconciled. See [the source quickstart and scope](README.md) and [native client limits](BRIDGE.md).
+
+## Bind a document inside an existing SQLite database
+
+A Node application can store a JSON business document and its Janus receipts in one existing application-owned SQLite row. This uses the same document provider API as the local JSON file and does not require enrolling the entire database into Janus's registered relational provider.
+
+```js
+import {DatabaseSync} from 'node:sqlite'
+import {bindSqliteDocument} from './sdk/janus.mjs'
+
+const db = new DatabaseSync('warehouse.db')
+// App-owned schema and row, created by the application only once:
+// CREATE TABLE documents(id TEXT PRIMARY KEY, body TEXT NOT NULL)
+// INSERT INTO documents VALUES('warehouse-A','{"revision":0,"stock":10}')
+
+const app = {
+  view: s => ({revision:s.revision,stock:s.stock}),
+  quote: (s,x) => ({ok:Number.isSafeInteger(x.units) && x.units>0 && x.units<=s.stock,
+                   shipped:x.units,remaining:s.stock-x.units}),
+  apply: (s,x) => {s.previous=s.stock;s.stock-=x.units;s.revision++},
+  undo: s => {s.stock=s.previous;delete s.previous;s.revision++}
+}
+const session = await bindSqliteDocument(db,app,{
+  table:'documents',id:'warehouse-A',contract:'inventory/1',create:true
+})
+const review = session.review([{units:2},{units:7}], 'shipped','max')
+// Inspect before approving a specific index with a unique request key.
+session.close()
+db.close()
+```
+
+Use `create:true` only for initial enrollment of a fresh row. Reconnect with the original table, ID and contract, omitting create. The application controls and closes the Node 24 DatabaseSync connection; Janus does not close it. Use an idle connection and a table with a unique text `id` and JSON text `body`; Janus does not create or migrate the table. The reserved `_janus` object in that row contains the original owner and its review/receipt metadata.
+
+Each commit compares the full previous JSON text (not just a revision number), takes an SQLite write transaction, updates exactly one row, verifies the resulting text, and commits. A concurrent change stops the write; it is never automatically retried. This includes another application edit with an unchanged revision. Different rows have distinct identities, and other tables remain application-owned. Use ordinary SQLite durability settings appropriate for the deployment. The provider coordinates one document row with its receipts, not arbitrary writes across separate resources or external effects.
+
+The runnable `node qa/sqlite-document.mjs` test uses an actual WAL database with two application rows, unrelated orders, two independent connections, explicit adoption, reopen/recovery, reversal, concurrent editing, a separate process that exits after committing without replying, and a rollback control. No service socket is needed.
