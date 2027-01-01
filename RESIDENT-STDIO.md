@@ -1,10 +1,10 @@
 # Opt-in resident native application transport
 
-Linux only. The existing process-per-operation Portal, Blood and Rust defaults remain unchanged. This raw source helper and Python supervisor reuse the existing `janus stream TARGET ORIGINAL_PINNED_OWNER` keyed JSONL protocol. Not a new server, socket, typed API, database or approval mechanism. Use only trusted local applications and trusted absolute launcher/program/target paths. The supplied warehouse native example is disposable fixture code, not a real application approval policy.
+Linux only. The existing process-per-operation Portal, Blood and Rust defaults remain unchanged. This raw source helper and Python supervisor reuse the existing `janus stream TARGET ORIGINAL_PINNED_OWNER` keyed JSONL protocol. Not a new server, socket, database or approval mechanism. Use only trusted local applications and trusted absolute launcher/program/target paths. The supplied warehouse native example is disposable fixture code, not a real application approval policy.
 
 Compile `examples/native-resident/main.portal` with a supported separately installed Portal compiler, e.g. `portal compiler --edition graph-v1 build examples/native-resident/main.portal --source-root "$PWD" -o /absolute/client`. Run `python3 -BS sdk/janus_resident_run.py /absolute/launcher /absolute/target.json ORIGINAL_PINNED_OWNER /absolute/client`. The supervisor first attaches the pinned original owner; only then does it start the application, passing target and owner as the first two arguments. Subsequent arguments are application-owned.
 
-Standard input/output are reserved for the serial protocol: read the exact ready line, write one bounded JSON request with newline, flush and read its reply before the next request. Diagnostics go to stderr or an application-owned file. `sdk/janus_resident.portal` supplies `open_stream`, `exchange`, `close_stream`. Returns raw JSON application data; existing typed SDK continues using its original transport. No automatic selection, fallback, retry or new owner.
+Standard input/output are reserved for the serial protocol: read the exact ready line, write one bounded JSON request with newline, flush and read its reply before the next request. Diagnostics go to stderr or an application-owned file. `sdk/janus_resident.portal` supplies `open_stream`, `exchange`, `close_stream`. Returns raw JSON application data; the existing one-shot typed clients retain their original transport. No automatic selection, fallback, retry or new owner.
 
 Each request is validated using existing `janus_stream.request` grammar, including the keyed-only mutation allowlist. Frames limited to 1 MiB for requests and 1 MiB minus ready-line bytes for replies; response envelope must have exactly one result or string error member, encoded as valid UTF-8 JSON with duplicate keys/nonfinite numbers rejected. A five-second budget applies to startup, each forwarded exchange, partial app frame and bounded shutdown; idle time between requests belongs to the app. Known direct child groups are killed/reaped on failure, including normal SIGTERM cancellation; SIGKILL and detached or leaderless descendants are outside the guarantee. Stderr is inherited, not captured in memory. This is not a sandbox or hostile launcher authentication mechanism.
 
@@ -49,8 +49,8 @@ provide recovery for callers that ignore errors or choose a different
 owner.
 
 The npm and pure-Python source packages include the three Portal source
-modules; the Portal compiler remains a separate installation. Blood
-continues to use its one-shot API. The example
+modules; the Portal compiler remains a separate installation. Blood also has a separate
+opt-in resident source package below. The example
 `examples/native-resident/typed.portal` uses a disposable warehouse,
 with an explicit non-winning approval and a verified reversal.
 
@@ -58,3 +58,44 @@ Run the native qualification:
 ```sh
 python3 -BS qa/native_typed_resident.py --portal /absolute/portal --benchmark --negative
 ```
+
+### Typed Blood sessions
+
+The source checkout contains the separate local package
+`sdk/blood/resident` (`janus_resident_local`). It uses the same supervisor
+and protocol as the Portal helper, with the existing native Blood
+`Review` / `Receipt` response validators. Its methods use the pinned
+Blood 0.0.28 standard library's bounded `Stdio.read_in_max` and
+immediate `Stdio.write_out_no_sigpipe` primitives. There is no additional
+process spawned by each resident operation. The separate package declares
+Stdio and the existing local one-shot dependency's Process grant; all
+resident method signatures require only Stdio. The legacy one-shot
+library manifest and API remain unchanged.
+
+Open once and defer close; call the typed methods serially. Close marks
+the logical session inactive; physical descriptors and subprocesses are
+owned by the supplied supervisor. On an unconfirmed exchange or typed
+response mismatch, the session remains inactive. Stop writing and exit,
+then inspect or recover the original retained owner, review identity and
+application request key through a separately confirmed connection.
+No implicit retries or alternative owners.
+
+From the source checkout, compile the disposable warehouse:
+
+    cd sdk/blood
+    blood build janus_resident_warehouse.main --offline --release -o /absolute/client
+
+Then invoke the Python supervisor from the repository root as shown above,
+using an absolute launcher, registered target and original owner. This is
+local Blood source support; native Blood libraries and compiler binaries
+are not npm/wheel payloads.
+
+Native qualification (existing local Blood and Clang executables):
+
+    python3 -BS qa/native_blood_resident.py --blood /absolute/blood --clang /absolute/clang
+
+It compares the ten-operation fixture through one supervised resident
+stream and ten one-shot streams. The fixture chooses an explicit
+non-winning eligible plan, verifies both keyed receipt identities and
+reversal, and deliberately substitutes a wrong selected index after a
+real committed adoption to ensure the application stops without retry.

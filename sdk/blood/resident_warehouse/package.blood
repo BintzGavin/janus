@@ -1,0 +1,9 @@
+Package {
+    name: "janus_resident_warehouse"
+    entry: "janus_resident_warehouse.main"
+    caps: [.Process, .Env, .Stdio]
+    deps: [
+        Dep { name: "janus_resident_local", source: .Path { path: "../resident" }, caps: [.Stdio, .Process] },
+        Dep { name: "janus_local", source: .Path { path: "../lib" }, caps: [.Process] }
+    ]
+}

@@ -113,7 +113,7 @@ def main():
   shutil.copyfile(DOMAIN/'client.portal',source/'examples/native-warehouse/client.portal')
   (source/'sdk/blood').mkdir()
   shutil.copyfile(ROOT/'sdk/blood/workspace.blood',source/'sdk/blood/workspace.blood')
-  for member in ('lib','example','warehouse'):
+  for member in ('lib','example','warehouse','resident','resident_warehouse'):
    target=source/'sdk/blood'/member;target.mkdir()
    shutil.copyfile(ROOT/'sdk/blood'/member/'package.blood',target/'package.blood')
    shutil.copytree(ROOT/'sdk/blood'/member/'src',target/'src')

@@ -1,0 +1,45 @@
+namespace janus_resident_warehouse;
+priv fn expect(ok:bool,message:str) fails { janus_local.CallError } {
+    if !ok { fail janus_local.CallError { message: message.clone() } }
+}
+priv fn stock(raw:str, revision:u64, available:u64, shipped:u64) -> bool fails { std.json.Bad,std.Malformed } {
+    let c=std.json.Cursor.new(raw);
+    c.field("revision")?.as_u64()?==revision && c.field("stock")?.as_u64()?==available && c.field("shipped")?.as_u64()?==shipped
+}
+priv fn receipt_id(r:janus_local.Review) -> str { if r.receipt_id is Option.Some(s) {return s.clone()};"" }
+priv fn parent(r:janus_local.Receipt) -> str {if r.parent is Option.Some(s) {return s.clone()};""}
+priv fn workflow(mut s:janus_resident_local.Resident) needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    expect(stock(s.state()?,0,12,0)?,"wrong initial stock")?;
+    let offer=s.review_typed("[{\"units\":3},{\"units\":7},{\"units\":13}]","fulfill",janus_local.Order.Max)?;
+    expect(offer.winner is Option.Some(1u64) && offer.selected is Option.None && offer.quote_count==3,"wrong winner")?;
+    expect(offer.quote_value(1,"fulfill")?==7 && offer.quote_flag(0,"ok")? && !offer.quote_flag(2,"ok")?,"wrong quote")?;
+    let inspected=s.inspect_typed(offer.id)?;
+    let resumed=s.resume_typed()?;
+    expect(inspected.id==offer.id && resumed.id==offer.id,"wrong review identity")?;
+    expect(stock(s.state()?,0,12,0)?,"review mutated stock")?;
+    // Explicitly choose eligible nonwinner, no implicit adoption.
+    let chosen=s.approve_typed(offer.id,0,"approved")?;
+    let receipt=s.recover_typed(offer.id,janus_local.Action.Adopt,"approved")?;
+    expect(receipt_id(chosen)==receipt.id && stock(receipt.state_json,1,9,3)?,"wrong adoption")?;
+    let undone=s.undo_typed(offer.id,"reversed","approved")?;
+    let revert=s.recover_typed(offer.id,janus_local.Action.Undo,"reversed")?;
+    expect(receipt_id(undone)==revert.id && parent(revert)==receipt.id,"wrong reversal link")?;
+    expect(stock(s.state()?,2,12,0)?,"wrong final stock")?;
+    std.sys.Stdio.eprintln("review=${offer.id} adoption=${receipt.id} reversal=${revert.id}");
+}
+pub fn main() fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    provide { std.sys.Host } {
+        let args=std.os.args();
+        expect(args.len()==2,"expected target and original owner")?;
+        let s=janus_resident_local.open_stream()?;
+        defer s.close();
+        try { workflow(mut s)? } catch {
+            janus_local.CallError { message } => {
+                std.sys.Stdio.eprintln(message);
+                if !s.is_active() { std.sys.Stdio.eprintln("resident inactive; no further requests") };
+                fail janus_local.CallError { message }
+            },
+            _ => ?,
+        };
+    }
+}

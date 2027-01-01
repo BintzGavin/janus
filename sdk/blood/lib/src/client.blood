@@ -62,14 +62,14 @@ pub fn call(client: Client, request: str) -> str needs { std.sys.Process } fails
     if lines.len() != 3 || lines[0] != "{\"ready\":true}" || lines[2] != "" {
         fail CallError { message: "unconfirmed: unexpected framing; recover on original owner" }
     };
-    try { decode_reply(lines[1])? } catch {
+    try { protocol_decode_reply(lines[1])? } catch {
         std.json.Bad { .. } => fail CallError { message: "unconfirmed: malformed reply; recover on original owner" },
         std.Malformed { .. } => fail CallError { message: "unconfirmed: malformed reply; recover on original owner" },
         _ => ?,
     }
 }
 
-priv fn decode_reply(line: str) -> str fails { std.json.Bad, std.Malformed, CallError } {
+pub fn protocol_decode_reply(line: str) -> str fails { std.json.Bad, std.Malformed, CallError } {
     let result = std.json.Cursor.new(line);
     let raw = result.raw()?;
     if raw.len != line.len {
@@ -228,23 +228,23 @@ priv fn checked_receipt(raw: str, action: Action) -> Receipt fails { CallError, 
         _ => fail CallError { message: "unconfirmed malformed receipt; inspect original owner" },
     }
 }
-pub fn Client.review_typed(c: Client, choices: str, metric: str, order: Order) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
-    let r = checked_review(c.review(choices,metric,order)?)?;
+pub fn protocol_review_response(raw: str, metric: str, order: Order) -> Review fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_review(raw)?;
     if r.metric != metric || !(r.order is .Min && order is .Min || r.order is .Max && order is .Max) || r.status != "prepared" {
         fail CallError { message: "unconfirmed mismatched review response; inspect original owner" }
     };
     r
 }
-pub fn Client.inspect_typed(c: Client, id: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
-    let r = checked_review(c.inspect(id)?)?;
+pub fn protocol_inspect_response(raw: str, id: str) -> Review fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_review(raw)?;
     if r.id != id { fail CallError { message: "unconfirmed mismatched decision response; inspect original owner" } };
     r
 }
-pub fn Client.resume_typed(c: Client) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
-    checked_review(c.resume()?)?
+pub fn protocol_resume_response(raw: str) -> Review fails { CallError, std.json.Bad, std.Malformed } {
+    checked_review(raw)?
 }
-pub fn Client.approve_typed(c: Client, id: str, index: u64, key: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
-    let r = checked_review(c.approve_keyed(id,index,key)?)?;
+pub fn protocol_approve_response(raw: str, id: str, index: u64) -> Review fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_review(raw)?;
     if r.id != id || !(r.status == "adopted" || r.status == "reversed") {
         fail CallError { message: "unconfirmed mismatched decision response; recover on original owner" }
     };
@@ -253,13 +253,13 @@ pub fn Client.approve_typed(c: Client, id: str, index: u64, key: str) -> Review 
     } else { fail CallError { message: "unconfirmed missing selected index; recover on original owner" } };
     r
 }
-pub fn Client.undo_typed(c: Client, id: str, key: str, parent: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
-    let r = checked_review(c.undo_keyed(id,key,parent)?)?;
+pub fn protocol_undo_response(raw: str, id: str) -> Review fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_review(raw)?;
     if r.id != id || r.status != "reversed" { fail CallError { message: "unconfirmed mismatched decision response; recover on original owner" } };
     r
 }
-pub fn Client.recover_typed(c: Client, id: str, action: Action, key: str) -> Receipt needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
-    let r = checked_receipt(c.recover(id,action,key)?,action)?;
+pub fn protocol_recover_response(raw: str, id: str, action: Action) -> Receipt fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_receipt(raw,action)?;
     let prefix = if action is .Adopt { "ha" } else { "hu" };
     if id.len != 64 || r.key.len != 32 || !std.text.starts_with(r.key,prefix) {
         fail CallError { message: "unconfirmed receipt identity mismatch; inspect original owner" }
@@ -278,4 +278,25 @@ pub fn Review.quote_value(r: Review, index: u64, field: str) -> i64 fails { std.
 }
 pub fn Review.quote_flag(r: Review, index: u64, field: str) -> bool fails { std.json.Bad, std.Malformed } {
     std.json.Cursor.new(r.quotes_json).index(index)?.field(field)?.as_bool()?
+}
+
+// Existing one-shot methods delegate to the same response validation used
+// by the supervised resident source package.
+pub fn Client.review_typed(c: Client, choices: str, metric: str, order: Order) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    protocol_review_response(c.review(choices,metric,order)?,metric,order)?
+}
+pub fn Client.inspect_typed(c: Client, id: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    protocol_inspect_response(c.inspect(id)?,id)?
+}
+pub fn Client.resume_typed(c: Client) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    protocol_resume_response(c.resume()?)?
+}
+pub fn Client.approve_typed(c: Client, id: str, index: u64, key: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    protocol_approve_response(c.approve_keyed(id,index,key)?,id,index)?
+}
+pub fn Client.undo_typed(c: Client, id: str, key: str, parent: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    protocol_undo_response(c.undo_keyed(id,key,parent)?,id)?
+}
+pub fn Client.recover_typed(c: Client, id: str, action: Action, key: str) -> Receipt needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    protocol_recover_response(c.recover(id,action,key)?,id,action)?
 }

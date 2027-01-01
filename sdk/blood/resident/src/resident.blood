@@ -1,0 +1,92 @@
+namespace janus_resident_local;
+
+// One application-owned serial session under the trusted Janus supervisor.
+// The supervisor owns stdin/stdout lifetime, target, owner and deadlines.
+pub struct Resident { active: bool }
+
+priv fn line(limit: u64) -> str needs { std.sys.Stdio } fails { janus_local.CallError, std.json.Bad, std.Malformed } {
+    let bytes=std.bytes.Bytes.new();
+    let scanned: u64=0;
+    while bytes.len()<limit {
+        let count=try { std.sys.Stdio.read_in_max(mut bytes,limit-bytes.len())? } catch {
+            _ => fail janus_local.CallError { message: "unconfirmed resident read; stop and recover original owner" },
+        };
+        if count==0 { fail janus_local.CallError { message: "unconfirmed resident EOF; stop and recover original owner" } };
+        while scanned<bytes.len() {
+            if bytes.view_of()[scanned]==10 {
+                if scanned+1!=bytes.len() { fail janus_local.CallError { message: "unconfirmed extra resident frame; stop and recover original owner" } };
+                return try { bytes.to_str()? } catch { _ => fail janus_local.CallError { message: "unconfirmed invalid UTF-8; stop and recover original owner" } };
+            };
+            scanned=scanned+1;
+        };
+    };
+    fail janus_local.CallError { message: "unconfirmed over-limit frame; stop and recover original owner" }
+}
+pub fn open_stream() -> Resident needs { std.sys.Stdio } fails { janus_local.CallError, std.json.Bad, std.Malformed } {
+    if line(64)?!="{\"ready\":true}\n" { fail janus_local.CallError { message: "unconfirmed resident ready; reconnect original owner" } };
+    Resident { active: true }
+}
+pub fn Resident.close(mut s: Resident) { s.active=false; }
+pub fn Resident.is_active(s: Resident) -> bool { s.active }
+priv fn envelope(op:str,args:str) -> str { "{\"op\":\"$op\",\"args\":[$args]}" }
+
+// The caller sets active true only after the expected typed response has
+// been validated. Any transport or validation error leaves the session inert.
+priv fn exchange(mut s:Resident,request:str) -> str needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    if !s.active { fail janus_local.CallError { message: "resident session closed or unconfirmed; no retry" } };
+    if request.len==0 || request.len>=1048576 || request.contains("\n") || request.contains("\r") {
+        fail janus_local.CallError { message: "not dispatched: expected one bounded request line" }
+    };
+    s.active=false;
+    let wire=request.clone();wire.push("\n");
+    try { std.sys.Stdio.write_out_no_sigpipe(wire)? } catch {
+        _ => fail janus_local.CallError { message: "unconfirmed resident write; stop and recover original owner" },
+    };
+    let reply=line(1048576)?;
+    try { janus_local.protocol_decode_reply(reply[0..reply.len()-1].clone())? } catch {
+        _ => fail janus_local.CallError { message: "unconfirmed resident reply; stop and recover original owner" },
+    }
+}
+pub fn Resident.state(mut s:Resident) -> str needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    let raw=exchange(mut s,envelope("state",""))?;s.active=true;raw
+}
+pub fn Resident.history(mut s:Resident) -> str needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    let raw=exchange(mut s,envelope("history",""))?;s.active=true;raw
+}
+pub fn Resident.review_typed(mut s:Resident,choices:str,metric:str,order:janus_local.Order) -> janus_local.Review needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    let q=std.json.Cursor.new(choices);
+    if !(q.kind()? is std.json.Kind.Array) || q.raw()?.len!=choices.len { fail janus_local.CallError { message: "not dispatched: expected one JSON alternatives array" } };
+    let o=if order is .Min {"min"} else {"max"};
+    let raw=exchange(mut s,envelope("review","$choices,${std.json.encode(metric)},\"$o\""))?;
+    let r=janus_local.protocol_review_response(raw,metric,order)?;
+    s.active=true;r
+}
+pub fn Resident.inspect_typed(mut s:Resident,id:str) -> janus_local.Review needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    let raw=exchange(mut s,envelope("inspect",std.json.encode(id)))?;
+    let r=janus_local.protocol_inspect_response(raw,id)?;
+    s.active=true;r
+}
+pub fn Resident.resume_typed(mut s:Resident) -> janus_local.Review needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    let raw=exchange(mut s,envelope("resume",""))?;
+    let r=janus_local.protocol_resume_response(raw)?;
+    s.active=true;r
+}
+pub fn Resident.approve_typed(mut s:Resident,id:str,index:u64,key:str) -> janus_local.Review needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    if key.len==0 || index>9007199254740991u64 { fail janus_local.CallError { message: "not dispatched: invalid approval index or key" } };
+    let raw=exchange(mut s,envelope("approveKeyed","${std.json.encode(id)},$index,${std.json.encode(key)}"))?;
+    let r=janus_local.protocol_approve_response(raw,id,index)?;
+    s.active=true;r
+}
+pub fn Resident.undo_typed(mut s:Resident,id:str,key:str,parent:str) -> janus_local.Review needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    if key.len==0 || parent.len==0 { fail janus_local.CallError { message: "not dispatched: missing reversal or approval key" } };
+    let raw=exchange(mut s,envelope("undoKeyed","${std.json.encode(id)},${std.json.encode(key)},${std.json.encode(parent)}"))?;
+    let r=janus_local.protocol_undo_response(raw,id)?;
+    s.active=true;r
+}
+pub fn Resident.recover_typed(mut s:Resident,id:str,action:janus_local.Action,key:str) -> janus_local.Receipt needs { std.sys.Stdio } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    if key.len==0 { fail janus_local.CallError { message: "not dispatched: missing recovery key" } };
+    let a=if action is .Adopt {"adopt"} else {"undo"};
+    let raw=exchange(mut s,envelope("recover","${std.json.encode(id)},\"$a\",${std.json.encode(key)}"))?;
+    let r=janus_local.protocol_recover_response(raw,id,action)?;
+    s.active=true;r
+}

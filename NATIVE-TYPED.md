@@ -56,3 +56,7 @@ python3 -BS qa/native-typed-warehouse.py \
 ```
 
 The test compiles each native application from a fresh minimal source checkout using existing local toolchains (Portal 1.22.0-rc.18 graph-v1, Blood 0.0.28, Clang 19 on Linux), with no third-party package dependency. The measured domain caller glue for the fixture is 1,282 bytes/17 nonblank lines (Portal typed) vs 2,706/49 (raw), and 1,301/24 (Blood typed) vs 1,607/28 (raw). These compare only application caller code, not the total SDK library; both paths execute ten actual SDK child launches for the same normal lifecycle. No latency or token-efficiency advantage is claimed. The same native Portal typed/raw workflows also ran on the installed public Portal 1.22.0-rc.22 against both actual providers. The historical RC3 raw SDK compiler was not retested. This is source-checkout support, not a binary, npm or Python-wheel native toolchain publication. The existing process-per-operation transport remains unchanged.
+
+For repeated Blood operations, the opt-in resident source package uses the
+same typed response checks and preserves the original one-shot API.
+See [typed Blood resident sessions](RESIDENT-STDIO.md#typed-blood-sessions).

@@ -28,3 +28,32 @@ That test builds the actual example, checks malformed/ambiguous replies and a fi
 The method starts one SDK child per operation, with a minimal environment and a five-second run budget. Requests and accepted replies are limited to 1 MiB, but the Blood standard library may capture up to its 128 MiB default per stream before the adapter rejects oversized output. Its captured text decoder is lossy; use only a trusted launcher emitting valid UTF-8 and the registered SDK framing. This is not a sandbox or a transport for hostile programs. A trusted launcher can explicitly select the installed Node/Python runtime if needed. Use the persistent Janus client for throughput-sensitive operations.
 
 For typed review/receipt results and a real two-backend native warehouse example, see [typed native decision helpers](../../NATIVE-TYPED.md). The raw client methods remain supported.
+
+## Resident typed decisions
+
+For repeated operations in a supervised native application, use the separate
+local `resident` package (`janus_resident_local`), without changing existing
+`janus_local.Client` calls. The resident package uses Stdio; its local dependency
+on the existing one-shot library carries that package's Process grant. The
+resident methods themselves require only Stdio, not a new child per operation.
+The original Process-only library manifest and its callers are unchanged.
+
+After starting the application through the [Janus resident supervisor](../../RESIDENT-STDIO.md):
+
+    let session = janus_resident_local.open_stream()?;
+    defer session.close();
+    let review = session.review_typed(choices, "fulfill", janus_local.Order.Max)?;
+
+State, history, inspect, resume, review, approve, undo and recover share the
+same typed review/receipt validators as the one-shot client. The session must be
+used serially. Close ends its logical lifetime; the supervisor owns the pipes
+and process lifetime. Unconfirmed transport or response validation failures
+leave the resident session inactive, and it must not send any further request.
+Exit and recover against the original owner and original application key using
+a separately confirmed connection. There is no retry, implicit approval or
+owner substitution. Only protocol messages may go to stdout; use stderr for
+diagnostics. Blood source is not included in the npm or Python wheel packages.
+
+The `resident_warehouse` workspace member is a disposable fixture, not an
+application approval policy. Build with installed Blood 0.0.28 + Clang 19 and
+run it with the supplied supervisor as described in RESIDENT-STDIO.md.
