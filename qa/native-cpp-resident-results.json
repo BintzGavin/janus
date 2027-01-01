@@ -1,0 +1,37 @@
+{
+  "schema": "janus.native-cpp-resident-source-qualification/1",
+  "base": "3135f518ccff13c1c9cd5d7eefa1ba757d477fce",
+  "scope": "Linux GNU C++17 supervised resident registered JSON/SQLite sources. No service socket, new protocol or binary package.",
+  "source_identity": {
+    "BRIDGE.md": {
+      "sha256": "16670f0f1d59ab97544626b5498db668cf6c356f9efc8fb9840a7b49927d73ce",
+      "git_blob": "d97ba639642c37b115ed76c0c1e04ae6ba4ac9ed"
+    },
+    "native/build.sh": {
+      "sha256": "9aab6ad80838934f72b6c440e384e95a052a61bdcfc27363be370810c5779b7a",
+      "git_blob": "aea9e773f83baf96d969321b18444ba0878f974f"
+    },
+    "native/janus.hpp": {
+      "sha256": "64e002cbd4b3a2d3e171f63cae3f5be8c3067425300ad7b31b4b3dc22d3925d9",
+      "git_blob": "2167bc0ca88a698c14a24d289c2c1b135f6e0d37"
+    },
+    "examples/native-resident/repair.cpp": {
+      "sha256": "0a9d5aadb3f0a4d0f889291ec4398a6be89e923fbc38d103aa2b3ac53dfafe04",
+      "git_blob": "d989dadc5ce7def24032e481494edeff2d423290"
+    },
+    "qa/native-cpp-resident.py": {
+      "sha256": "cabe0dcf32a13f88623cfd230e745889b7168f7a7a9f6677f6e5c29ae8efd46f",
+      "git_blob": "36b81f6c0ef1bf655e016eefd5faacb02dd62e27"
+    }
+  },
+  "exact_root_log_sha256": "a7cff8f597f8a98425ee67d8914b78575c455a484e211428499688c74ac1195d",
+  "native_controls": [
+    "json actual C / C++ same state and receipt invariants; distinct supervisor recovery PASS",
+    "json committed incorrect response refused, one dispatch, separate keyed recovery and reversal PASS",
+    "sqlite actual C / C++ same state and receipt invariants; distinct supervisor recovery PASS",
+    "sqlite committed incorrect response refused, one dispatch, separate keyed recovery and reversal PASS"
+  ],
+  "review": "Independent exact source and ABI review GO; C++17 -Wall -Wextra -Werror syntax pass; old/new library byte-identical, 11 C exports unchanged.",
+  "native_library_sha256": "0b242f147cf46f928d32d1e0fccb7e4f40eea74621aa09f3d5b69fd432fba7f8",
+  "compiler": "14.2.0"
+}
