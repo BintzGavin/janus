@@ -57,6 +57,13 @@ export async function open(work){
   if(python.pythonProject(work))return python.remote(work,protocol,version)
   return localSession(await connect(work))
 }
+function confirmedReceipt(h,owner,id,action,key){
+  check(['adopt','undo'].includes(action)&&typeof key==='string'&&key,'expected adopt or undo and request key')
+  check(h.owner===owner&&h.id===id&&h.requests?.[action]===key&&h[action],
+        'no matching confirmed receipt, inspect the original decision')
+  if(action==='undo')check(h.undo.parent===h.adopt.id,'wrong parent')
+  return h[action]
+}
 function localSession({app,identity,archive,transaction,close}){
   const {spec,owner}=identity,{clock,gate}=spec
   let closed=false
@@ -170,6 +177,7 @@ function localSession({app,identity,archive,transaction,close}){
   }
   return Object.freeze({owner,protocol,version,
     state:()=>run('state'),history:()=>run('history'),inspect:id=>run('inspect',id),
+    recover:(id,action,key)=>confirmedReceipt(run('inspect',id),owner,id,action,key),
     review:(inputs,metric,order='max')=>run('review',undefined,undefined,{inputs,metric,order}),
     exportReview:(id,dir)=>run('exportReview',id,dir),
     resume:()=>run('resume'),
@@ -261,12 +269,7 @@ export async function client(target){
 }
 function withRecovery(c){
   return Object.freeze({...c,async recover(id,action,key){
-    check(['adopt','undo'].includes(action)&&typeof key==='string'&&key,'expected adopt or undo and request key')
-    const h=await c.inspect(id)
-    check(h.owner===c.owner&&h.id===id&&h.requests?.[action]===key&&h[action],
-          'no matching confirmed receipt, inspect the original decision')
-    if(action==='undo')check(h.undo.parent===h.adopt.id,'wrong parent')
-    return h[action]
+    return confirmedReceipt(await c.inspect(id),c.owner,id,action,key)
   }})
 }
 

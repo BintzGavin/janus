@@ -42,6 +42,23 @@ python3 -BS "$REPO/qa/cross-client-source.py"
 
 Both application views must return to their original values, apart from their advancing revisions. No native binaries or service socket are required. The [native Portal source client](examples/portal-client/README.md) supports the same registered applications via a bounded local SDK process, including lost-reply recovery. The [TypeScript client guide](CLIENTS.md#typescript-from-a-source-checkout) includes strict static checks and an executable typed source integration on Node 24. The [Rust path-dependency SDK](sdk/rust/README.md) is dependency-free and verified against both registered providers, including lost-reply recovery. The [Blood source SDK](sdk/blood/README.md) is a source workspace with native typed operations, verified against both registered providers and lost-reply recovery.
 
+## Install the JavaScript SDK into an existing project
+
+You can package this exact checkout and install it without contacting a registry. Requires Node 24, npm and Python 3.12+ for the CLI and Python-owned applications, on trusted local Linux.
+
+```sh
+# From the cloned Janus repository:
+OUT=$(mktemp -d)
+npm pack --offline --ignore-scripts --pack-destination "$OUT"
+
+# From your application directory:
+npm install --offline --ignore-scripts --no-audit --no-fund \
+  "$OUT/swirlcreative-janus-0.2.0-rc.14.tgz"
+./node_modules/.bin/janus version
+```
+
+Then use `import {bindJson, bindSqliteDocument, client} from '@swirlcreative/janus'` in an ESM module. The adjacent TypeScript declarations are included. The source package has no npm runtime dependencies or install scripts; the optional LevelDB route still needs a separately installed compatible driver. This is a local private package manifest, not a registry release. See the [JavaScript client guide](CLIENTS.md) and the [offline package install check](qa/npm-source.py).
+
 ## Source and releases
 
 This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. To compile the C11-compatible client yourself, see [Building the native client](BRIDGE.md). The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.

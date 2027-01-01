@@ -1,0 +1,41 @@
+{
+  "name": "@swirlcreative/janus",
+  "version": "0.2.0-rc.14",
+  "private": true,
+  "description": "Application-owned execution comparisons and decision receipts",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "os": [
+    "linux"
+  ],
+  "exports": {
+    ".": {
+      "types": "./sdk/janus.d.mts",
+      "import": "./sdk/janus.mjs"
+    },
+    "./compose": {
+      "import": "./sdk/janus_compose.mjs"
+    }
+  },
+  "bin": {
+    "janus": "./sdk/janus"
+  },
+  "files": [
+    "sdk/*.mjs",
+    "sdk/*.py",
+    "sdk/*.d.mts",
+    "sdk/compose_examples.json",
+    "sdk/janus",
+    "sdk/NOTICE.md",
+    "keys/*.mjs",
+    "keys/compose/**/*.mjs",
+    "keys/compose/**/*.json",
+    "CLIENTS.md",
+    "COMPOSE.md",
+    "KEYS.md",
+    "NOTICE"
+  ]
+}

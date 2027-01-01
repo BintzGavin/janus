@@ -230,3 +230,18 @@ The Node equivalent is `await bindJson("warehouse.json", app, {contract:"invento
 The Python binding uses the standard library's nonblocking file lock, exact previous-text comparison, synced temporary file, atomic replacement and directory sync. Node uses the same Linux flock protocol. A competing writer stops the attempted change; an uncertain write must be recovered against the original owner and request key. A read or comparison can race with a later edit, so adoption still checks the original application revision and projection. This is for local cooperating writers, not a general distributed file lock.
 
 Run `python3 -BS qa/json-document-cross.py` for the checked-in field-guide manifest example. It exercises both enrollment directions, both runtimes reviewing and committing to the same file, recovery after committed processes exit without a reply, exact reversal, Unicode metadata, interprocess lock contention, and stale compare-and-swap refusal. It stages manifests only; no files are delivered.
+
+
+## Import the locally installed JavaScript source package
+
+Follow the local npm pack/install steps in the [README](README.md). The ESM entry is `@swirlcreative/janus`; `@swirlcreative/janus/compose` is the direct JSON Compose API. The package includes the source CLI and Python implementation used by registered Python-owned applications. It does not bundle native SDK libraries, a Python wheel or third-party database drivers. Run the supplied `node_modules/.bin/janus` launcher from an application directory. TypeScript declarations for the main SDK are included; the separate Compose subpath currently exposes JavaScript only.
+
+Direct local providers returned by `memoryProvider`, `bindJson` and `bindSqliteDocument` can recover an exact receipt themselves:
+
+```js
+const receipt = session.recover(reviewId, 'adopt', originalApprovalKey)
+```
+
+Supply the same owner, review ID, action and key from the original request. A different key or missing receipt is rejected. Recovery does not send another mutation. For an in-memory provider, history lasts only as long as that owner process; file and SQLite providers retain their receipts across process restarts. Registered `client(target)` recovery remains asynchronous.
+
+The test `python3 -BS qa/npm-source.py` builds the source tarball, checks its contents and notices, installs it offline into a fresh unrelated Node project and exercises the actual installed ESM API and symlinked CLI, both Compose profiles, registered Node/Python cross-client recovery and all three direct local providers. No optional native binaries or service socket are needed.

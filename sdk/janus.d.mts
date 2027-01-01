@@ -45,7 +45,11 @@ export function register(project:string,spec:string,seed:string):{owner:string}
 export function migrate(project:string,adapter:string):unknown
 export function importRecheck(source:string,dest:string,spec:string):unknown
 export function listen(socket:string,provider:object):Promise<{close():Promise<void>}>
-export function memoryProvider(initial:object,app:object,options?:object):Session<Data,Data,Data> & {update(fn:(draft:Data)=>void):Data}
+export interface LocalProvider<I,Q,S> extends Session<I,Q,S> {
+ recover(id:string,operation:'adopt'|'undo',key:string):Receipt<I,Q,S>
+ update(fn:(draft:Data)=>void):S
+}
+export function memoryProvider(initial:object,app:object,options?:object):LocalProvider<Data,Data,Data>
 export function documentProvider(storage:object,app:object,options:{contract:string;create?:boolean;gate?:string;clock?:string}):ReturnType<typeof memoryProvider>
 export function bindJson(path:string,app:object,options:{contract:string;create?:boolean;gate?:string;clock?:string}):Promise<ReturnType<typeof memoryProvider>>
 
