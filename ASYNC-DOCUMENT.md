@@ -154,3 +154,19 @@ constant-size exchanges or universal speed.
 ## Awaitable saved-decision consumers in Python
 
 For Python services that consume existing Node Compose decisions without evaluating policies, use [the awaitable Python saved-decision client](CROSS-JSON-DECISIONS.md#awaitable-python-decision-consumers). It reuses the same application-owned awaitable storage contract, stages the evidence and explicit decision in one snapshot, and preserves original-owner and original-key recovery after uncertain or cancelled writes.
+
+## Python storage producers
+
+Use the installed Python helper to implement the application side of the existing executable or HTTP storage wire. The application retains the database, projection rules and atomic state+journal CAS:
+
+```python
+from swirlcreative_janus_source.janus_storage_handler import serve_executable_storage
+
+serve_executable_storage(read=store.read, commit=store.commit)
+```
+
+The executable helper reads exactly one bounded UTF-8 LF request and EOF, then calls a trusted synchronous read or commit callback. For HTTP, enforce authentication and authorization and the 8 MiB byte limit while reading the request, then pass the bounded body to `handle_storage_frame(body, read=..., commit=...)`. Return status 200 with `application/x-ndjson` only when the helper succeeds. The helper rejects duplicate JSON keys, malformed framing and snapshots, nonfinite values, unsafe integer representations (including integer-valued floats), and nonboolean CAS replies. Store opaque identities that require a wider exact representation as strings.
+
+The helper does not serve HTTP, authenticate the client, own transactions, enforce a process deadline, or retry a mutation. A callback failure or incomplete acknowledgement is not a definite negative commit result: publish no success acknowledgement, reopen the original owner and recover the original request key before another mutation. The executable transport supplies its own deadline. Callbacks are synchronous; the application chooses how to integrate them with an async server.
+
+The [warehouse example](examples/executable-storage/warehouse.py) now uses this helper with a real normalized SQLite transaction. Run `python3 -BS qa/storage-handler.py` for strict frame and acknowledgement controls and `node qa/executable-storage.mjs` for the actual separate-process storage and recovery path.

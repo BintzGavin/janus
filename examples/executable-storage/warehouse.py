@@ -1,32 +1,28 @@
 """Trusted warehouse projection storage process. One request, one reply."""
 import json, os, sqlite3, sys, time
-LIMIT = 8 * 1024 * 1024
-file, mode = sys.argv[1:3]
-def unique(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs): raise ValueError('duplicate key')
-    return obj
-row = sys.stdin.buffer.readline(LIMIT + 1)
-if len(row) > LIMIT or not row.endswith(b'\n') or sys.stdin.buffer.read(1):
-    raise ValueError('invalid request frame')
-request = json.loads(row.decode('utf8'), object_pairs_hook=unique)
-if set(request) != {'op','args'} or type(request['args']) is not list:
-    raise ValueError('invalid request envelope')
-if mode == 'sleep':
-    with open(file + '.pid', 'w') as f: f.write(str(os.getpid()))
-    time.sleep(30)
-if mode == 'bad':
-    print('{"result":true}\n{"result":true}'); sys.exit(0)
-if mode == 'oversize':
-    sys.stdout.write('x' * (LIMIT + 1)); sys.exit(0)
-if request['op'] == 'commit' and mode in ('duplicate-false-true','duplicate-true-false'):
-    first, last = ('false','true') if mode == 'duplicate-false-true' else ('true','false')
-    print('{"result":'+first+',"result":'+last+'}'); sys.exit(0)
-if request['op'] == 'read' and mode == 'duplicate-read':
-    print('{"result":{"state":{"revision":0}},"result":{"state":{"revision":1}}}'); sys.exit(0)
-db = sqlite3.connect(file, timeout=2, isolation_level=None)
-db.row_factory = sqlite3.Row
-db.execute('PRAGMA synchronous=FULL')
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'sdk'))
+from janus_storage_handler import serve_executable_storage, STORAGE_LIMIT as LIMIT
+file, mode=sys.argv[1:3]
+db=None
+def fault(op):
+    if mode == 'sleep':
+        with open(file + '.pid', 'w') as f: f.write(str(os.getpid()))
+        time.sleep(30)
+    if mode == 'bad':
+        print('{"result":true}\n{"result":true}'); sys.exit(0)
+    if mode == 'oversize':
+        sys.stdout.write('x' * (LIMIT + 1)); sys.exit(0)
+    if op == 'commit' and mode in ('duplicate-false-true','duplicate-true-false'):
+        first, last = ('false','true') if mode == 'duplicate-false-true' else ('true','false')
+        print('{"result":'+first+',"result":'+last+'}'); sys.exit(0)
+    if op == 'read' and mode == 'duplicate-read':
+        print('{"result":{"state":{"revision":0}},"result":{"state":{"revision":1}}}'); sys.exit(0)
+def open_db():
+    global db
+    db = sqlite3.connect(file, timeout=2, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute('PRAGMA synchronous=FULL')
 def snapshot():
     revision = db.execute("SELECT revision FROM warehouses WHERE id='west'").fetchone()[0]
     inventory = [dict(r) for r in db.execute("SELECT sku,available,reserved FROM bins WHERE warehouse='west' ORDER BY sku COLLATE BINARY")]
@@ -36,6 +32,7 @@ def snapshot():
     if body is not None: result['meta'] = json.loads(body)
     return result
 def publish(prior, next):
+    fault('commit'); open_db()
     db.execute('BEGIN IMMEDIATE')
     now = snapshot()
     if now != prior: db.execute('ROLLBACK'); return False
@@ -54,13 +51,12 @@ def publish(prior, next):
     db.execute('COMMIT')
     if mode == 'after': os._exit(91)
     return True
+def read():
+    fault('read'); open_db()
+    db.execute('BEGIN')
+    try: return snapshot()
+    finally: db.execute('ROLLBACK')
 try:
-    if request['op']=='read' and request['args']==[]:
-        db.execute('BEGIN'); result=snapshot(); db.execute('ROLLBACK')
-    elif request['op']=='commit' and len(request['args'])==2:
-        result=publish(*request['args'])
-    else: raise ValueError('invalid storage operation')
-    out=json.dumps({'result':result},ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf8')+b'\n'
-    if len(out)>LIMIT: raise ValueError('reply limit')
-    sys.stdout.buffer.write(out); sys.stdout.buffer.flush()
-finally: db.close()
+    serve_executable_storage(read=read,commit=publish)
+finally:
+    if db is not None: db.close()

@@ -17,6 +17,7 @@ def main():
   with zipfile.ZipFile(wheel)as z:
    assert z.testzip()is None
    assert {'swirlcreative_janus_source/compose_document_client.py','swirlcreative_janus_source/compose_async_document_client.py','swirlcreative_janus_source/janus_document.py','swirlcreative_janus_source/janus_compose.mjs','swirlcreative_janus_source/compose_async.mjs'}<=set(z.namelist())
+   assert z.read('swirlcreative_janus_source/janus_storage_handler.py')==(ROOT/'sdk'/'janus_storage_handler.py').read_bytes()
    assert z.read('swirlcreative_janus_source/compose_async_document_client.py')==(ROOT/'sdk'/'compose_async_document_client.py').read_bytes()
   venv=d/'venv';run([sys.executable,'-m','venv','--without-pip',venv],d)
   python=venv/'bin/python';run([sys.executable,'-m','pip','--python',python,'install','--no-index','--no-deps',wheel],d)
@@ -34,5 +35,8 @@ def main():
   async_proof=ROOT/'qa'/'compose-cross-async-python.py'
   shutil.copyfile(async_proof,consumer/'qa'/async_proof.name)
   print(run([python,'-IB',consumer/'qa'/async_proof.name,'--installed'],consumer).strip())
+  handler_proof=ROOT/'qa'/'storage-handler.py'
+  shutil.copyfile(handler_proof,consumer/'qa'/handler_proof.name)
+  print(run([python,'-IB',consumer/'qa'/handler_proof.name,'--installed'],consumer).strip())
   print('Offline installed namespaced Python wheel cross Compose PASS:',wheel.name,wheel.stat().st_size,'bytes')
 if __name__=='__main__':main()
