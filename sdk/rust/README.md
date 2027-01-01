@@ -97,3 +97,5 @@ approval, reversal, owner receipt identity, unrelated data, and separate
 recovery after a malformed reply following a real commit. It is a source
 checkout feature; Rust compiler binaries or native Rust SDK artifacts are not
 included in npm/wheel packages.
+
+For an optional validated typed Review/Receipt API on both transports, see the [typed companion path crate](typed/README.md). The default raw crate stays dependency-free.

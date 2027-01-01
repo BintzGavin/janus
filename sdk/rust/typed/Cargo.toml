@@ -1,0 +1,17 @@
+[package]
+name = "janus-local-typed"
+version = "0.2.0-rc.14"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+description = "Opt-in typed review and receipt client for local Janus"
+publish = false
+
+[dependencies]
+janus-local = { path = ".." }
+serde_json = "=1.0.158"
+serde = "=1.0.230"
+
+[lib]
+name = "janus_local_typed"
+path = "src/lib.rs"
