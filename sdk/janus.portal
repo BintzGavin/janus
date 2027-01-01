@@ -33,3 +33,145 @@ pub fn call(launcher:str,target:str,owner:str,request:str)->result<str>{
  }
  return jdoc_serialize(body,jdoc_get(body,0,"result")?);
 }
+
+// Native workflow helpers. Application-specific choices, quotes and state
+// retain JSON representation, but protocol fields no longer need caller glue.
+pub record Client {launcher:str;target:str;owner:str;}
+pub record Review {id:str;revision:i64;status:str;winner:i64;selected:i64;metric:str;order:str;receipt_id:str;quote_count:i64;raw_json:str;}
+pub record Receipt {id:str;key:str;base:i64;parent:str;state_json:str;input_json:str;quote_json:str;raw_json:str;}
+
+pub fn client(launcher:str,target:str,owner:str)->result<Client>{
+ if len(launcher)==0||len(target)==0||len(owner)==0||byte(launcher,0)!=47||byte(target,0)!=47{return err<Client>("absolute launcher and target plus pinned owner required");}
+ return ok<Client>(Client(launcher,target,owner));
+}
+fn encoded_string(s:str)->result<str>{
+ let d:json_doc=jdoc_new(3,s)?;
+ return jdoc_serialize(d,0);
+}
+fn request(c:Client,op:str,args:str)->result<str>{
+ return call(c.launcher,c.target,c.owner,concat(concat(concat("{\"op\":",encoded_string(op)?),",\"args\":["),concat(args,"]}")));
+}
+fn str_field(d:json_doc,root:i64,key:str)->result<str>{
+ let n:i64=jdoc_get(d,root,key)?;
+ if jdoc_kind(d,n)?!=3{return err<str>("expected JSON string field");}
+ return jdoc_text(d,n);
+}
+fn safe_int(d:json_doc,n:i64)->result<i64>{
+ if jdoc_kind(d,n)?!=2{return err<i64>("expected JSON integer");}
+ let v:i64=parse_i64(jdoc_text(d,n)?)?;
+ if v< -9007199254740991 || v>9007199254740991{return err<i64>("integer outside safe JSON range");}
+ return ok<i64>(v);
+}
+fn optional_index(d:json_doc,root:i64,key:str)->result<i64>{
+ let n:i64=jdoc_get(d,root,key)?;
+ if jdoc_kind(d,n)?==6{return ok<i64>(-1);}
+ let v:i64=safe_int(d,n)?;
+ if v<0{return err<i64>("expected nonnegative index");}
+ return ok<i64>(v);
+}
+fn optional_id(d:json_doc,root:i64,key:str)->result<str>{
+ let n:i64=jdoc_get(d,root,key)?;
+ if jdoc_kind(d,n)?==6{return ok<str>("");}
+ let id:str=str_field(d,root,key)?;
+ if len(id)==0{return err<str>("expected nonempty identity");}
+ return ok<str>(id);
+}
+fn decode_review(text:str)->result<Review>{
+ let d:json_doc=jdoc_parse(text)?;
+ let id:str=str_field(d,0,"id")?;
+ let revision:i64=safe_int(d,jdoc_get(d,0,"revision")?)?;
+ let winner:i64=optional_index(d,0,"winner")?;
+ let selected:i64=optional_index(d,0,"index")?;
+ let metric:str=str_field(d,0,"metric")?;
+ let order:str=str_field(d,0,"order")?;
+ let status:str=str_field(d,0,"status")?;
+ let receipt:str=optional_id(d,0,"receipt")?;
+ let quotes:i64=jdoc_get(d,0,"quotes")?;
+ if jdoc_kind(d,quotes)?!=4{return err<Review>("expected review quotes");}
+ let count:i64=jdoc_size(d,quotes)?;
+ if len(id)==0||revision<0||count<=0||winner>=count||selected>=count||len(metric)==0||!(eq(order,"min")||eq(order,"max"))||!(eq(status,"prepared")||eq(status,"adopted")||eq(status,"reversed")){return err<Review>("invalid review fields");}
+ if (eq(status,"prepared")&&(selected>=0||len(receipt)!=0))||(!eq(status,"prepared")&&(selected<0||len(receipt)==0)){return err<Review>("invalid review decision fields");}
+ return ok<Review>(Review(id,revision,status,winner,selected,metric,order,receipt,count,text));
+}
+fn checked_review(raw:result<str>)->result<Review>{
+ if !is_ok(raw){return err<Review>(error(raw));}
+ let decoded:result<Review>=decode_review(value(raw));
+ if !is_ok(decoded){return err<Review>("unconfirmed malformed review; inspect or recover on original owner");}
+ return decoded;
+}
+fn checked_mutation(raw:result<str>)->result<Review>{
+ if !is_ok(raw){return err<Review>(concat("unconfirmed mutation; inspect or recover on original owner: ",error(raw)));}
+ return checked_review(raw);
+}
+fn decode_receipt(text:str)->result<Receipt>{
+ let d:json_doc=jdoc_parse(text)?;
+ let id:str=str_field(d,0,"id")?;
+ let key:str=str_field(d,0,"key")?;
+ let base:i64=safe_int(d,jdoc_get(d,0,"base")?)?;
+ let parent:str=optional_id(d,0,"parent")?;
+ let state:i64=jdoc_get(d,0,"state")?;
+ let input:i64=jdoc_get(d,0,"input")?;
+ let quote:i64=jdoc_get(d,0,"quote")?;
+ if len(id)==0||len(key)==0||base<0||jdoc_kind(d,state)?!=1{return err<Receipt>("invalid receipt fields");}
+ let input_kind:i64=jdoc_kind(d,input)?;let quote_kind:i64=jdoc_kind(d,quote)?;
+ if (len(parent)==0&&(input_kind!=1||quote_kind!=1))||(len(parent)!=0&&(input_kind!=6||quote_kind!=6)){return err<Receipt>("invalid receipt decision fields");}
+ return ok<Receipt>(Receipt(id,key,base,parent,jdoc_serialize(d,state)?,jdoc_serialize(d,input)?,jdoc_serialize(d,quote)?,text));
+}
+
+pub fn state(c:Client)->result<str>{return request(c,"state","");}
+pub fn history(c:Client)->result<str>{return request(c,"history","");}
+fn requested_review(raw:result<Review>,id:str,index:i64,operation:str)->result<Review>{
+ if !is_ok(raw){return raw;}
+ let r:Review=value(raw);
+ if !eq(r.id,id)||(eq(operation,"approve")&&(r.selected!=index||!(eq(r.status,"adopted")||eq(r.status,"reversed"))))||(eq(operation,"undo")&&!eq(r.status,"reversed")){return err<Review>("unconfirmed mismatched decision response; inspect or recover on original owner");}
+ return raw;
+}
+pub fn inspect(c:Client,id:str)->result<Review>{return requested_review(checked_review(request(c,"inspect",encoded_string(id)?)),id,-1,"inspect");}
+pub fn resume(c:Client)->result<Review>{return checked_review(request(c,"resume",""));}
+pub fn review(c:Client,choices_json:str,metric:str,order:str)->result<Review>{
+ if !(eq(order,"min")||eq(order,"max"))||len(metric)==0{return err<Review>("invalid metric or order");}
+ let d:json_doc=jdoc_parse(choices_json)?;
+ if jdoc_kind(d,0)?!=4{return err<Review>("expected JSON alternatives array");}
+ let args:str=concat(concat(concat(jdoc_serialize(d,0)?,","),encoded_string(metric)?),concat(",",encoded_string(order)?));
+ let raw:result<Review>=checked_review(request(c,"review",args));
+ if !is_ok(raw){return raw;}
+ let r:Review=value(raw);
+ if !eq(r.metric,metric)||!eq(r.order,order)||!eq(r.status,"prepared"){return err<Review>("unconfirmed mismatched review response; inspect original owner");}
+ return raw;
+}
+pub fn approve(c:Client,id:str,index:i64,key:str)->result<Review>{
+ if len(id)==0||index<0||index>9007199254740991||len(key)==0{return err<Review>("invalid review, index or approval key");}
+ let args:str=concat(concat(concat(encoded_string(id)?,","),i64_text(index)),concat(",",encoded_string(key)?));
+ return requested_review(checked_mutation(request(c,"approveKeyed",args)),id,index,"approve");
+}
+pub fn undo(c:Client,id:str,key:str,parent:str)->result<Review>{
+ if len(id)==0||len(key)==0||len(parent)==0{return err<Review>("missing review or reversal keys");}
+ let args:str=concat(concat(concat(encoded_string(id)?,","),encoded_string(key)?),concat(",",encoded_string(parent)?));
+ return requested_review(checked_mutation(request(c,"undoKeyed",args)),id,-1,"undo");
+}
+pub fn recover(c:Client,id:str,action:str,key:str)->result<Receipt>{
+ if len(id)==0||len(key)==0||!(eq(action,"adopt")||eq(action,"undo")){return err<Receipt>("invalid receipt lookup");}
+ let args:str=concat(concat(concat(encoded_string(id)?,","),encoded_string(action)?),concat(",",encoded_string(key)?));
+ let raw:result<str>=request(c,"recover",args);
+ if !is_ok(raw){return err<Receipt>(error(raw));}
+ let decoded:result<Receipt>=decode_receipt(value(raw));
+ if !is_ok(decoded){return err<Receipt>("unconfirmed malformed receipt; inspect original owner");}
+ let receipt:Receipt=value(decoded);
+ if (eq(action,"adopt")&&len(receipt.parent)!=0)||(eq(action,"undo")&&len(receipt.parent)==0){return err<Receipt>("unconfirmed receipt action mismatch; inspect original owner");}
+ if len(id)!=64{return err<Receipt>("unconfirmed receipt identity mismatch; inspect original owner");}
+ var prefix:str="ha";if eq(action,"undo"){prefix="hu";}
+ if !eq(receipt.key,concat(prefix,slice(id,0,30))){return err<Receipt>("unconfirmed receipt identity mismatch; inspect original owner");}
+ return decoded;
+}
+pub fn quote_value(r:Review,index:i64,field:str)->result<i64>{
+ let d:json_doc=jdoc_parse(r.raw_json)?;
+ let q:i64=jdoc_at(d,jdoc_get(d,0,"quotes")?,index)?;
+ return safe_int(d,jdoc_get(d,q,field)?);
+}
+pub fn quote_flag(r:Review,index:i64,field:str)->result<bool>{
+ let d:json_doc=jdoc_parse(r.raw_json)?;
+ let q:i64=jdoc_at(d,jdoc_get(d,0,"quotes")?,index)?;
+ let n:i64=jdoc_get(d,q,field)?;
+ if jdoc_kind(d,n)?!=5{return err<bool>("expected JSON boolean quote field");}
+ return ok<bool>(eq(jdoc_text(d,n)?,"true"));
+}

@@ -1,0 +1,113 @@
+namespace janus_warehouse;
+
+priv fn choices() -> str { "[{\"units\":3},{\"units\":7},{\"units\":13}]" }
+priv fn offer(id: str,winner: str,units: i64,cost: i64,eligible: bool) -> str {
+    let flag = if eligible { "true" } else { "false" };
+    "{\"review\":${std.json.encode(id)},\"winner\":$winner,\"units\":$units,\"cost\":$cost,\"eligible\":$flag}"
+}
+priv fn decision(id: str,receipt: str,status: str) -> str {
+    "{\"review\":${std.json.encode(id)},\"receipt\":${std.json.encode(receipt)},\"status\":${std.json.encode(status)}}"
+}
+priv fn shipment(id: str,parent: str,state: str) -> str fails { std.json.Bad, std.Malformed } {
+    let s = std.json.Cursor.new(state);
+    let revision = s.field("revision")?.as_u64()?;
+    let stock = s.field("stock")?.as_u64()?;
+    let shipped = s.field("shipped")?.as_u64()?;
+    "{\"receipt\":${std.json.encode(id)},\"parent\":${std.json.encode(parent)},\"revision\":$revision,\"stock\":$stock,\"shipped\":$shipped}"
+}
+priv fn action(s: str) -> janus_local.Action fails { janus_local.CallError } {
+    if s == "adopt" { return janus_local.Action.Adopt };
+    if s == "undo" { return janus_local.Action.Undo };
+    fail janus_local.CallError { message: "invalid action" }
+}
+priv fn index(s: str) -> u64 fails { janus_local.CallError, std.json.Bad, std.Malformed } {
+    let n = std.json.Cursor.new(s);
+    if n.raw()?.len != s.len { fail janus_local.CallError { message: "invalid index" } };
+    n.as_u64()?
+}
+priv fn nullable(s: Option<str>) -> str {
+    if s is Option.Some(text) { return text.clone() };
+    ""
+}
+
+// Typed application glue.
+priv fn typed_offer(r: janus_local.Review) -> str fails { janus_local.CallError, std.json.Bad, std.Malformed } {
+    if r.winner is Option.Some(i) {
+        return offer(r.id,"$i",r.quote_value(i,"fulfill")?,r.quote_value(i,"cost")?,r.quote_flag(i,"ok")?)
+    };
+    offer(r.id,"-1",0,0,false)
+}
+priv fn typed_decision(r: janus_local.Review) -> str {
+    decision(r.id,nullable(r.receipt_id),r.status)
+}
+priv fn run_typed(c: janus_local.Client,op: str,a: str,b: str,d: str) -> str needs { std.sys.Process }
+    fails { janus_local.CallError, std.json.Bad, std.Malformed } {
+    if op == "state" { return c.state()? };
+    if op == "review" { return typed_offer(c.review_typed(choices(),"fulfill",janus_local.Order.Max)?)? };
+    if op == "inspect" { return typed_offer(c.inspect_typed(a)?)? };
+    if op == "resume" { return typed_offer(c.resume_typed()?)? };
+    if op == "approve" { return typed_decision(c.approve_typed(a,index(b)?,d)?) };
+    if op == "undo" { return typed_decision(c.undo_typed(a,b,d)?) };
+    if op == "recover" {
+        let r = c.recover_typed(a,action(b)?,d)?;
+        return shipment(r.id,nullable(r.parent),r.state_json)?
+    };
+    fail janus_local.CallError { message: "unsupported operation" }
+}
+
+// Existing raw SDK equivalent: decode common protocol fields in the app.
+priv fn raw_offer(text: str) -> str fails { std.json.Bad, std.Malformed } {
+    let r = std.json.Cursor.new(text);
+    let id = r.field("id")?.as_str()?;
+    let w = r.field("winner")?;
+    if w.kind()? is std.json.Kind.Null { return offer(id,"-1",0,0,false) };
+    let i = w.as_u64()?;
+    let q = r.field("quotes")?.index(i)?;
+    offer(id,"$i",q.field("fulfill")?.as_i64()?,q.field("cost")?.as_i64()?,q.field("ok")?.as_bool()?)
+}
+priv fn raw_decision(text: str) -> str fails { std.json.Bad, std.Malformed } {
+    let r = std.json.Cursor.new(text);
+    decision(r.field("id")?.as_str()?,nullable(r.opt_str("receipt")?),r.field("status")?.as_str()?)
+}
+priv fn raw_confirmed(text: str) -> str fails { std.json.Bad, std.Malformed } {
+    let r = std.json.Cursor.new(text);
+    shipment(r.field("id")?.as_str()?,nullable(r.opt_str("parent")?),r.field("state")?.raw()?.to_str()?)?
+}
+priv fn run_raw(c: janus_local.Client,op: str,a: str,b: str,d: str) -> str needs { std.sys.Process }
+    fails { janus_local.CallError, std.json.Bad, std.Malformed } {
+    if op == "state" { return c.state()? };
+    if op == "review" { return raw_offer(c.review(choices(),"fulfill",janus_local.Order.Max)?)? };
+    if op == "inspect" { return raw_offer(c.inspect(a)?)? };
+    if op == "resume" { return raw_offer(c.resume()?)? };
+    if op == "approve" { return raw_decision(c.approve_keyed(a,index(b)?,d)?)? };
+    if op == "undo" { return raw_decision(c.undo_keyed(a,b,d)?)? };
+    if op == "recover" { return raw_confirmed(c.recover(a,action(b)?,d)?)? };
+    fail janus_local.CallError { message: "unsupported operation" }
+}
+pub fn main() fails { janus_local.CallError, std.json.Bad, std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args();
+        if args.len() < 5 { fail janus_local.CallError { message: "usage: MODE LAUNCHER TARGET OWNER OP [ARGS]" } };
+        let mode = args[0].clone();
+        let c = janus_local.Client { launcher: args[1].clone(), target: args[2].clone(), owner: args[3].clone() };
+        let op = args[4].clone();
+        if !((op == "state" || op == "review" || op == "resume") && args.len() == 5 ||
+             op == "inspect" && args.len() == 6 ||
+             (op == "approve" || op == "undo" || op == "recover") && args.len() == 8) {
+            fail janus_local.CallError { message: "unsupported operation or wrong arity" }
+        };
+        let a = if args.len() > 5 { args[5].clone() } else { "" };
+        let b = if args.len() > 6 { args[6].clone() } else { "" };
+        let d = if args.len() > 7 { args[7].clone() } else { "" };
+        let out = try {
+            if mode == "typed" { run_typed(c,op,a,b,d)? }
+            else if mode == "raw" { run_raw(c,op,a,b,d)? }
+            else { fail janus_local.CallError { message: "unknown mode" } }
+        } catch {
+            janus_local.CallError { message } => { std.sys.Stdio.eprintln(message); fail janus_local.CallError { message } },
+            _ => ?,
+        };
+        std.sys.Stdio.write_out(out)?;
+        std.sys.Stdio.write_out("\n")?;
+    }
+}

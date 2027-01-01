@@ -1,0 +1,90 @@
+use "../../sdk/janus.portal" as janus;
+record Offer {review:str;winner:i64;units:i64;cost:i64;eligible:bool;}
+record Decision {review:str;receipt:str;status:str;}
+record Stock {revision:i64;stock:i64;shipped:i64;}
+record Confirmed {receipt:str;parent:str;revision:i64;stock:i64;shipped:i64;}
+
+fn choices()->str{return "[{\"units\":3},{\"units\":7},{\"units\":13}]";}
+fn shipment(id:str,parent:str,state:str)->result<str>{
+ let s:Stock=json_decode<Stock>(state)?;
+ return json_encode<Confirmed>(Confirmed(id,parent,s.revision,s.stock,s.shipped));
+}
+
+// The actual typed application integration. A separate caller chooses the
+// review ID/index/key; review itself never automatically adopts anything.
+fn typed_offer(r:janus::Review)->result<str>{
+ if r.winner<0{return json_encode<Offer>(Offer(r.id,-1,0,0,false));}
+ return json_encode<Offer>(Offer(r.id,r.winner,janus::quote_value(r,r.winner,"fulfill")?,janus::quote_value(r,r.winner,"cost")?,janus::quote_flag(r,r.winner,"ok")?));
+}
+fn typed_decision(r:janus::Review)->result<str>{return json_encode<Decision>(Decision(r.id,r.receipt_id,r.status));}
+fn run_typed(c:janus::Client,op:str)->result<str>{
+ if eq(op,"state")&&argc()==6{return janus::state(c);}
+ if eq(op,"review")&&argc()==6{return typed_offer(janus::review(c,choices(),"fulfill","max")?);}
+ if eq(op,"inspect")&&argc()==7{return typed_offer(janus::inspect(c,arg(6))?);}
+ if eq(op,"resume")&&argc()==6{return typed_offer(janus::resume(c)?);}
+ if eq(op,"approve")&&argc()==9{return typed_decision(janus::approve(c,arg(6),parse_i64(arg(7))?,arg(8))?);}
+ if eq(op,"undo")&&argc()==9{return typed_decision(janus::undo(c,arg(6),arg(7),arg(8))?);}
+ if eq(op,"recover")&&argc()==9{let r:janus::Receipt=janus::recover(c,arg(6),arg(7),arg(8))?;return shipment(r.id,r.parent,r.state_json);}
+ return err<str>("unsupported operation");
+}
+
+// Existing raw SDK equivalent: the application owns the envelope, the
+// common protocol JSON field decoding, and index/null handling itself.
+fn string_json(s:str)->result<str>{let d:json_doc=jdoc_new(3,s)?;return jdoc_serialize(d,0);}
+fn raw_call(c:janus::Client,op:str,args:str)->result<str>{
+ return janus::call(c.launcher,c.target,c.owner,concat(concat(concat("{\"op\":",string_json(op)?),",\"args\":["),concat(args,"]}")));
+}
+fn field(d:json_doc,root:i64,key:str)->result<str>{
+ let n:i64=jdoc_get(d,root,key)?;
+ if jdoc_kind(d,n)?!=3{return err<str>("expected text");}
+ return jdoc_text(d,n);
+}
+fn number(d:json_doc,root:i64,key:str)->result<i64>{
+ let n:i64=jdoc_get(d,root,key)?;
+ if jdoc_kind(d,n)?!=2{return err<i64>("expected integer");}
+ return parse_i64(jdoc_text(d,n)?);
+}
+fn nullable(d:json_doc,root:i64,key:str)->result<str>{
+ let n:i64=jdoc_get(d,root,key)?;
+ if jdoc_kind(d,n)?==6{return ok<str>("");}
+ return field(d,root,key);
+}
+fn raw_offer(text:str)->result<str>{
+ let d:json_doc=jdoc_parse(text)?;
+ let id:str=field(d,0,"id")?;
+ let w:i64=jdoc_get(d,0,"winner")?;
+ if jdoc_kind(d,w)?==6{return json_encode<Offer>(Offer(id,-1,0,0,false));}
+ let winner:i64=number(d,0,"winner")?;
+ let q:i64=jdoc_at(d,jdoc_get(d,0,"quotes")?,winner)?;
+ let flag:i64=jdoc_get(d,q,"ok")?;
+ if jdoc_kind(d,flag)?!=5{return err<str>("expected eligibility");}
+ return json_encode<Offer>(Offer(id,winner,number(d,q,"fulfill")?,number(d,q,"cost")?,eq(jdoc_text(d,flag)?,"true")));
+}
+fn raw_decision(text:str)->result<str>{
+ let d:json_doc=jdoc_parse(text)?;
+ return json_encode<Decision>(Decision(field(d,0,"id")?,nullable(d,0,"receipt")?,field(d,0,"status")?));
+}
+fn raw_confirmed(text:str)->result<str>{
+ let d:json_doc=jdoc_parse(text)?;
+ return shipment(field(d,0,"id")?,nullable(d,0,"parent")?,jdoc_serialize(d,jdoc_get(d,0,"state")?)?);
+}
+fn join3(a:str,b:str,c:str)->str{return concat(concat(concat(a,","),b),concat(",",c));}
+fn run_raw(c:janus::Client,op:str)->result<str>{
+ if eq(op,"state")&&argc()==6{return raw_call(c,"state","");}
+ if eq(op,"review")&&argc()==6{return raw_offer(raw_call(c,"review",join3(choices(),string_json("fulfill")?,string_json("max")?))?);}
+ if eq(op,"inspect")&&argc()==7{return raw_offer(raw_call(c,"inspect",string_json(arg(6))?)?);}
+ if eq(op,"resume")&&argc()==6{return raw_offer(raw_call(c,"resume","")?);}
+ if eq(op,"approve")&&argc()==9{return raw_decision(raw_call(c,"approveKeyed",join3(string_json(arg(6))?,i64_text(parse_i64(arg(7))?),string_json(arg(8))?))?);}
+ if eq(op,"undo")&&argc()==9{return raw_decision(raw_call(c,"undoKeyed",join3(string_json(arg(6))?,string_json(arg(7))?,string_json(arg(8))?))?);}
+ if eq(op,"recover")&&argc()==9{return raw_confirmed(raw_call(c,"recover",join3(string_json(arg(6))?,string_json(arg(7))?,string_json(arg(8))?))?);}
+ return err<str>("unsupported operation");
+}
+fn main()->i64{
+ if argc()<6{return 64;}
+ let c:result<janus::Client>=janus::client(arg(2),arg(3),arg(4));
+ if !is_ok(c){eprint(error(c));return 2;}
+ var out:result<str>=err<str>("unknown mode");
+ if eq(arg(1),"typed"){out=run_typed(value(c),arg(5));}else if eq(arg(1),"raw"){out=run_raw(value(c),arg(5));}
+ if !is_ok(out){eprint(error(out));return 2;}
+ print(value(out));print("\n");return 0;
+}

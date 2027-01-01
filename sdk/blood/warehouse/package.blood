@@ -1,0 +1,8 @@
+Package {
+    name: "janus_warehouse"
+    entry: "janus_warehouse.main"
+    caps: [.Process, .Env, .Stdio]
+    deps: [
+        Dep { name: "janus_local", source: .Path { path: "../lib" }, caps: [.Process] }
+    ]
+}

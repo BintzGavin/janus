@@ -127,3 +127,155 @@ pub fn Client.recover(c: Client, id: str, action: Action, key: str) -> str needs
     let a = if action is .Adopt { "adopt" } else { "undo" };
     call(c, envelope("recover", "${std.json.encode(id)},\"$a\",${std.json.encode(key)}"))?
 }
+
+// Typed workflow results. Application-specific choices and state remain JSON.
+pub struct Review {
+    pub id: str,
+    pub revision: u64,
+    pub status: str,
+    pub winner: Option<u64>,
+    pub selected: Option<u64>,
+    pub metric: str,
+    pub order: Order,
+    pub receipt_id: Option<str>,
+    pub quote_count: u64,
+    pub quotes_json: str,
+    pub raw_json: str,
+}
+pub struct Receipt {
+    pub id: str,
+    pub key: str,
+    pub base: u64,
+    pub parent: Option<str>,
+    pub state_json: str,
+    pub input_json: str,
+    pub quote_json: str,
+    pub raw_json: str,
+}
+priv fn optional_index(c: std.json.Cursor, key: str) -> Option<u64> fails { std.json.Bad, std.Malformed, CallError } {
+    let field = c.field(key)?;
+    if field.kind()? is std.json.Kind.Null { return Option.None };
+    let index = field.as_u64()?;
+    if index > 9007199254740991u64 { fail CallError { message: "invalid review index" } };
+    Option.Some { value: index }
+}
+priv fn optional_text(c: std.json.Cursor, key: str) -> Option<str> fails { std.json.Bad, std.Malformed, CallError } {
+    let field = c.field(key)?;
+    if field.kind()? is std.json.Kind.Null { return Option.None };
+    let text = field.as_str()?;
+    if text.len == 0 { fail CallError { message: "expected nonempty identity" } };
+    Option.Some { value: text }
+}
+priv fn review_result(raw: str) -> Review fails { CallError, std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(raw);
+    let id = c.field("id")?.as_str()?;
+    let revision = c.field("revision")?.as_u64()?;
+    let status = c.field("status")?.as_str()?;
+    let winner = optional_index(c,"winner")?;
+    let selected = optional_index(c,"index")?;
+    let metric = c.field("metric")?.as_str()?;
+    let order_text = c.field("order")?.as_str()?;
+    let receipt_id = optional_text(c,"receipt")?;
+    let q = c.field("quotes")?;
+    if !(q.kind()? is std.json.Kind.Array) { fail CallError { message: "invalid review quotes" } };
+    let items = q;
+    let count: u64 = 0;
+    while items.next_elem()? is Option.Some(_) { count = count+1 };
+    if id.len == 0 || revision > 9007199254740991u64 || metric.len == 0 || count == 0 ||
+       !(order_text == "min" || order_text == "max") ||
+       !(status == "prepared" || status == "adopted" || status == "reversed") {
+        fail CallError { message: "invalid review fields" }
+    };
+    if winner is Option.Some(i) { if i >= count { fail CallError { message: "invalid winner" } } };
+    if selected is Option.Some(i) { if i >= count { fail CallError { message: "invalid selected index" } } };
+    if (status == "prepared" && (selected is Option.Some(_) || receipt_id is Option.Some(_))) ||
+       (status != "prepared" && (selected is Option.None || receipt_id is Option.None)) {
+        fail CallError { message: "invalid review decision fields" }
+    };
+    Review {
+        id, revision, status, winner, selected, metric,
+        order: if order_text == "max" { Order.Max } else { Order.Min },
+        receipt_id, quote_count: count, quotes_json: q.raw()?.to_str()?, raw_json: raw.clone()
+    }
+}
+priv fn receipt_result(raw: str, action: Action) -> Receipt fails { CallError, std.json.Bad, std.Malformed } {
+    let c = std.json.Cursor.new(raw);
+    let id = c.field("id")?.as_str()?;
+    let key = c.field("key")?.as_str()?;
+    let base = c.field("base")?.as_u64()?;
+    let parent = optional_text(c,"parent")?;
+    let state = c.field("state")?;
+    let input = c.field("input")?;
+    let quote = c.field("quote")?;
+    if id.len == 0 || key.len == 0 || base > 9007199254740991u64 ||
+       !(state.kind()? is std.json.Kind.Object) ||
+       (action is .Adopt && parent is Option.Some(_)) ||
+       (action is .Undo && parent is Option.None) ||
+       (action is .Adopt && (!(input.kind()? is std.json.Kind.Object) || !(quote.kind()? is std.json.Kind.Object))) ||
+       (action is .Undo && (!(input.kind()? is std.json.Kind.Null) || !(quote.kind()? is std.json.Kind.Null))) {
+        fail CallError { message: "invalid receipt fields" }
+    };
+    Receipt { id, key, base, parent, state_json: state.raw()?.to_str()?,
+        input_json: input.raw()?.to_str()?, quote_json: quote.raw()?.to_str()?, raw_json: raw.clone() }
+}
+priv fn checked_review(raw: str) -> Review fails { CallError, std.json.Bad, std.Malformed } {
+    try { review_result(raw)? } catch {
+        _ => fail CallError { message: "unconfirmed malformed review; inspect or recover on original owner" },
+    }
+}
+priv fn checked_receipt(raw: str, action: Action) -> Receipt fails { CallError, std.json.Bad, std.Malformed } {
+    try { receipt_result(raw, action)? } catch {
+        _ => fail CallError { message: "unconfirmed malformed receipt; inspect original owner" },
+    }
+}
+pub fn Client.review_typed(c: Client, choices: str, metric: str, order: Order) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_review(c.review(choices,metric,order)?)?;
+    if r.metric != metric || !(r.order is .Min && order is .Min || r.order is .Max && order is .Max) || r.status != "prepared" {
+        fail CallError { message: "unconfirmed mismatched review response; inspect original owner" }
+    };
+    r
+}
+pub fn Client.inspect_typed(c: Client, id: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_review(c.inspect(id)?)?;
+    if r.id != id { fail CallError { message: "unconfirmed mismatched decision response; inspect original owner" } };
+    r
+}
+pub fn Client.resume_typed(c: Client) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    checked_review(c.resume()?)?
+}
+pub fn Client.approve_typed(c: Client, id: str, index: u64, key: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_review(c.approve_keyed(id,index,key)?)?;
+    if r.id != id || !(r.status == "adopted" || r.status == "reversed") {
+        fail CallError { message: "unconfirmed mismatched decision response; recover on original owner" }
+    };
+    if r.selected is Option.Some(selected) {
+        if selected != index { fail CallError { message: "unconfirmed mismatched decision response; recover on original owner" } }
+    } else { fail CallError { message: "unconfirmed missing selected index; recover on original owner" } };
+    r
+}
+pub fn Client.undo_typed(c: Client, id: str, key: str, parent: str) -> Review needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_review(c.undo_keyed(id,key,parent)?)?;
+    if r.id != id || r.status != "reversed" { fail CallError { message: "unconfirmed mismatched decision response; recover on original owner" } };
+    r
+}
+pub fn Client.recover_typed(c: Client, id: str, action: Action, key: str) -> Receipt needs { std.sys.Process } fails { CallError, std.json.Bad, std.Malformed } {
+    let r = checked_receipt(c.recover(id,action,key)?,action)?;
+    let prefix = if action is .Adopt { "ha" } else { "hu" };
+    if id.len != 64 || r.key.len != 32 || !std.text.starts_with(r.key,prefix) {
+        fail CallError { message: "unconfirmed receipt identity mismatch; inspect original owner" }
+    };
+    let i: u64 = 0;
+    while i < 30 {
+        if std.text.byte(r.key,i+2) != std.text.byte(id,i) { fail CallError { message: "unconfirmed receipt identity mismatch; inspect original owner" } };
+        i = i+1
+    };
+    r
+}
+pub fn Review.quote_value(r: Review, index: u64, field: str) -> i64 fails { std.json.Bad, std.Malformed, CallError } {
+    let n = std.json.Cursor.new(r.quotes_json).index(index)?.field(field)?.as_i64()?;
+    if n < -9007199254740991i64 || n > 9007199254740991i64 { fail CallError { message: "quote outside safe integer range" } };
+    n
+}
+pub fn Review.quote_flag(r: Review, index: u64, field: str) -> bool fails { std.json.Bad, std.Malformed } {
+    std.json.Cursor.new(r.quotes_json).index(index)?.field(field)?.as_bool()?
+}
