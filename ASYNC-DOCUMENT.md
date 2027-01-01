@@ -46,3 +46,46 @@ During enrollment, an uncertain error includes the attempted `error.owner`. This
 `node qa/compose-async-worker.mjs` uses an actual worker-thread SQLite connection with normalized repair-job and tenant tables, plus an application-owned decision journal. The worker commits the exact projected job schedule and its journal in one SQL transaction. A separate database connection races with decisions, including an edit that omits the revision increment. The native test checks the independent scheduling outcomes, matching memory evidence, stale-state refusal, exact receipts and recovery when the worker exits after SQL COMMIT, reversal, uncertain enrollment, and unchanged other-tenant rows.
 
 This is a generic **adapter contract** and a qualified local SQLite example. It does not include a PostgreSQL, Redis or other database-server driver, authenticate a remote database or policy archive, provide distributed atomicity across independent resources, or reverse external effects. The application's driver and transaction implementation determine consistency, durability, timeouts and identity. History is still retained within the document metadata and subject to the existing evidence-size limits. Use trusted deterministic policy code; this is not a sandbox. The JavaScript interface has strict TypeScript source and installed-package checks. The Python source has a separate awaitable application-owned document adapter; see CLIENTS.md for its exact contract and native qualification.
+
+## Normalized application tables (Node SQLite)
+
+Use `sqliteProjectionStore` when the application already stores its state in multiple normalized tables rather than a JSON body row. It adapts the existing async document session; the application chooses a complete projection, owns its data and maps a changed projection back into its own tables. Janus does not create or migrate the business tables. Create the dedicated journal once as part of your application's own migration:
+
+```sql
+CREATE TABLE main.janus_projection_journal (
+  resource TEXT PRIMARY KEY NOT NULL,
+  body TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+```
+
+```js
+import { asyncDocumentSession, sqliteProjectionStore } from '@swirlcreative/janus/compose'
+
+// db is your existing idle Node DatabaseSync connection.
+const storage = sqliteProjectionStore(db, {
+  resource: 'warehouse-west',
+  readState(db) {
+    const { revision } = db.prepare('SELECT revision FROM warehouses WHERE id=?').get('west')
+    const inventory = db.prepare('SELECT sku,available,reserved FROM bins WHERE warehouse=? ORDER BY sku COLLATE BINARY')
+      .all('west').map(row => ({ ...row }))
+    return { revision, inventory }
+  },
+  writeState(db, next, prior) {
+    // This application permits changing quantities only, not changing SKU identity.
+    if (JSON.stringify(next.inventory.map(x => x.sku)) !== JSON.stringify(prior.inventory.map(x => x.sku))) throw new Error('SKUs changed')
+    const update = db.prepare('UPDATE bins SET available=?,reserved=? WHERE warehouse=? AND sku=?')
+    for (const item of next.inventory) {
+      if (update.run(item.available, item.reserved, 'west', item.sku).changes !== 1) throw new Error('missing SKU')
+    }
+    if (db.prepare('UPDATE warehouses SET revision=? WHERE id=?').run(next.revision, 'west').changes !== 1) throw new Error('missing warehouse')
+  }
+})
+const session = await asyncDocumentSession(storage, { create: true })
+// Retain session.owner, compare, explicitly approve, recover or undo just as above.
+```
+
+The adapter reads the projected state and exact journal in one SQLite transaction. When publishing, it uses `BEGIN IMMEDIATE` and compares both with the prior snapshot, including projected changes made without a revision bump. A definite conflict returns false without writing. A changed state must advance its revision exactly once; the mapper's resulting projection and journal are checked before commit. The journal and application writes are committed together on the supplied connection, or rolled back together on failure. Read-only comparison does not write business rows. A caller that loses acknowledgement must reopen with its original owner and recover its original key before doing more work.
+
+Use an idle `DatabaseSync` connection and trusted, synchronous mapping callbacks. Do not issue transaction controls, DDL, PRAGMAs, or journal writes in callbacks; do not use other connections, remote APIs or external effects inside the mapper. The caller must include all relevant business data in the stable projection, keep ordering deterministic and provide a nonnegative safe-integer revision. This interface does not verify arbitrary callback side effects, own the connection, or change its durability configuration. The methods return promises for async Compose compatibility, but SQLite reads and writes still block the calling JavaScript thread. An actual nonblocking external store requires its own async adapter and atomic CAS implementation. No distributed transaction or automatic external database support is implied.
+
+Run the native normalized warehouse exercise with `node qa/sqlite-projection.mjs` on Node 24+. It uses a separate database connection, an actual partial row write followed by a rollback, a real process exit after commit, original keyed recovery, and reversal while preserving unrelated rows.

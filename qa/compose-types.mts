@@ -242,3 +242,32 @@ async function journalTypes(db: JournalConnection) {
   void recovered; void reversal
 }
 void journalTypes
+
+// Application's structural connection type retains native driver-specific methods.
+import { sqliteProjectionStore } from '@swirlcreative/janus/compose'
+interface ProjectionConnection extends SQLiteDocumentConnection {
+  readWarehouse(): RecipientState
+  writeWarehouse(next: RecipientState, prior: RecipientState): void
+}
+async function projectionTypes(db: ProjectionConnection) {
+  const store = sqliteProjectionStore(db, {
+    resource: 'west',
+    readState(d) { return d.readWarehouse() },
+    writeState(d, next, prior) { d.writeWarehouse(next, prior) }
+  })
+  const pair = await store.read()
+  const stock: number = pair.state.stock
+  const session = await asyncDocumentSession(store, {create:true})
+  const state = await session.state()
+  const site: string = state.site
+  // @ts-expect-error projection state shape is retained
+  const unknown: number = state.unrelated
+  // @ts-expect-error asynchronous mapper prohibited
+  sqliteProjectionStore(db, {resource:'west',readState:d=>d.readWarehouse(),writeState:async()=>{}})
+  // @ts-expect-error non-undefined mapper return prohibited
+  sqliteProjectionStore(db, {resource:'west',readState:d=>d.readWarehouse(),writeState:()=>42})
+  // @ts-expect-error resource id is text
+  sqliteProjectionStore(db, {resource:1,readState:d=>d.readWarehouse(),writeState:()=>{}})
+  void stock;void site;void unknown
+}
+void projectionTypes

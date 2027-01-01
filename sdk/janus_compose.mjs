@@ -90,3 +90,5 @@ function controller(c){
 }
 export {asyncDocumentSession} from './compose_async.mjs'
 export {compareScenarios} from './compose_scenarios.mjs'
+
+export {sqliteProjectionStore} from "./janus_sqlite_projection.mjs"

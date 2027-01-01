@@ -278,6 +278,7 @@ export function asyncDocumentSession<
   W extends WritableField<S> = WritableField<S>,
   R extends DocumentPair<S> = DocumentPair<S>
 >(storage: AsyncDocumentStorage<S, R>, options: OwnerOptions): Promise<AsyncComposeSession<S, K, W>>
+export function sqliteProjectionStore<S extends RevisionState,D extends SQLiteDocumentConnection>(db:D,options:{resource:string;readState:(db:D)=>S;writeState:(db:D,next:S,prior:S)=>undefined}):AsyncDocumentStorage<S,DocumentPair<S>&{resource:string;journal:string|null}>
 
 /** Detached caller-owned workload state; the suite does not create an owner. */
 export interface ScenarioCase<S extends RevisionState> { id: string; state: S }

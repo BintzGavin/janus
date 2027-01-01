@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "source_base": "4feff1c422ca21020d585cba7f9e89f651c01d77",
+  "scope": "trusted synchronous normalized SQLite projection mapping through awaitable Compose storage, Linux x86-64 Node24.24.0, source-only",
+  "candidate_sha256": {
+    "sdk/janus_sqlite_projection.mjs": "35d57cbba756ef6763a436219c935344c70001cc28af29b3aaa5a3f37bd8d7e7",
+    "sdk/janus_compose.mjs": "1dc5459e341d413db325b8a9db0f587d41bf154edfc2fd4928e440969fd0010e",
+    "sdk/janus_compose.d.mts": "d8408a5c8b6a0bc9ef3f009f2c338e0362e012de67b1e5de0fee23dbc720902f",
+    "qa/sqlite-projection.mjs": "d133cc3c07f3e48bffc1c3c2dfe5afbfb2e0288f7c5ccf3c23a7a007afeeb881",
+    "qa/sqlite-projection-package.py": "ab53d7ffe889d2aa47864cf02d0e93256214882c1264f9c9a6ce6f9df9c4b76a",
+    "qa/compose-types.mts": "259c77416cd90eb8c1404812686738ba3ad83dbe1f43c5727d30967190b210d8",
+    "ASYNC-DOCUMENT.md": "39049ca843f609cb67bf5ce94f3a52ec5c9bb8a565ebe91af07ebcbe3b30f5cd"
+  },
+  "gates": {
+    "native_disk": "pass",
+    "independent_native_theatre_controls": "pass",
+    "source_smoke": "pass",
+    "npm_source": "pass",
+    "python_source_package": "pass",
+    "installed_npm_disk": "pass",
+    "installed_wheel_disk": "pass",
+    "typescript_5_9_3_strict_47_expected_failures_and_compiled_consumer": "pass"
+  },
+  "observations": [
+    "Native normalized warehouse: two independent SQLite connections, exact prior state and journal compare, actual same-revision business edit yields CAS conflict, stale selection refused, mapper updates real row then throws and rolls back, process exits 91 after commit before reply, original receipt recovered and reversed; unrelated rows unchanged.",
+    "Independent normalized theatre database: actual metadata-only compare never invokes mapper, stale journal CAS false, incorrect mapped revision rollback, TEMP journal trigger and read-callback DML rollback, caller transaction rejected/preserved, nonwinner exact receipt and keyed undo, other hall/journal unchanged. In-memory only.",
+    "Actual offline npm install and namespaced wheel install each executed complete disk/child crash test from outside checkout. Strict installed declarations tested four new negative controls; total 47, actual compiled existing consumer passed.",
+    "Initial TS launcher environment used combined node/path string incorrectly; repeated with verified official TypeScript 5.9.3 script path and passed. No source change for this environment issue."
+  ],
+  "limits": [
+    "Trusted synchronous callbacks only; no transaction controls, DDL, PRAGMAs, other connections or external side effects. Caller owns database, schema and durability settings.",
+    "Awaitable compatibility does not make DatabaseSync nonblocking. No generic external DB or distributed atomicity qualification.",
+    "Source-only feature; no new source-release version, registry publication or full production-readiness claim."
+  ]
+}
