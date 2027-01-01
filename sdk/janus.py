@@ -135,7 +135,15 @@ def cli(op=None,work=None,*args):
             if len(args)!=2 or not args[1].isascii()or not args[1].isdecimal():raise ValueError('expected zero-based index')
             args=(args[0],int(args[1]))
         emit(c._request('exportReview'if op=='export'else op,*args))
+# Lazy optional binding; ordinary CLI startup keeps its existing import path.
+def bind_sqlite_document(db,app,*,table,id,**options):
+    from janus_document import bind_sqlite_document as bind
+    return bind(db,app,table=table,id=id,**options)
+
+def document_provider(storage,app,**options):
+    from janus_document import document_provider as bind
+    return bind(storage,app,**options)
+
 if __name__=='__main__':
     try:cli(*sys.argv[1:])
     except Exception as exc:raise SystemExit(str(exc))
-

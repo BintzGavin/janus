@@ -182,3 +182,33 @@ Use `create:true` only for initial enrollment of a fresh row. Reconnect with the
 Each commit compares the full previous JSON text (not just a revision number), takes an SQLite write transaction, updates exactly one row, verifies the resulting text, and commits. A concurrent change stops the write; it is never automatically retried. This includes another application edit with an unchanged revision. Different rows have distinct identities, and other tables remain application-owned. Use ordinary SQLite durability settings appropriate for the deployment. The provider coordinates one document row with its receipts, not arbitrary writes across separate resources or external effects.
 
 The runnable `node qa/sqlite-document.mjs` test uses an actual WAL database with two application rows, unrelated orders, two independent connections, explicit adoption, reopen/recovery, reversal, concurrent editing, a separate process that exits after committing without replying, and a rollback control. No service socket is needed.
+
+### Python and Node can open the same document row
+
+Python offers the native `bind_sqlite_document` interface over the same SQLite JSON document and receipt format. Use a caller-owned idle `sqlite3.Connection` and equivalent trusted Python callbacks. No Node process is required for Python's local owner.
+
+```python
+import sqlite3
+from types import SimpleNamespace
+from janus import bind_sqlite_document
+
+db = sqlite3.connect("warehouse.db")
+app = SimpleNamespace(
+    view=lambda s: {"revision": s["revision"], "stock": s["stock"]},
+    quote=lambda s, x: {"ok": 0 < x["units"] <= s["stock"],
+                        "shipped": x["units"]},
+    apply=lambda s, x: s.update(previous=s["stock"],
+                                stock=s["stock"] - x["units"],
+                                revision=s["revision"] + 1),
+    undo=lambda s: s.update(stock=s.pop("previous"),
+                            revision=s["revision"] + 1),
+)
+with bind_sqlite_document(db, app, table="documents", id="warehouse-A",
+                          contract="inventory/1") as session:
+    print(session.state())
+db.close()
+```
+
+Use the same clock name, eligibility gate and contract as the Node owner. On a new unenrolled row, explicitly supply `create=True` once. The two implementations canonicalize supported JSON values and receipt evidence identically: ASCII keys, well-formed Unicode text, booleans, null and signed safe integers (absolute value at most 2^53-1), with the existing size and nesting constraints. Callback implementations are application-owned and must have equivalent semantics; adoption rechecks the selected projection.
+
+The actual cross-runtime test `python3 -BS qa/sqlite-document-cross.py` enrolls both ways, creates in Python and adopts in Node, creates in Node and adopts in Python, recovers and reverses from the other runtime, retains Unicode state, and recovers after separate Node and Python processes commit and exit without returning a reply. It also verifies a competing same-revision edit, transaction ownership and row isolation. This is native local interoperability: not a generic snapshot of arbitrary Python/Node process memory.
