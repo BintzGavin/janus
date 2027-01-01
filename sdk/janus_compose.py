@@ -1,7 +1,7 @@
 """Compare native program edits, then commit exactly the chosen business delta."""
 from pathlib import Path
 from compose_sqlite import bind
-from compose_model import freeze,evaluate,archive,load,replay,require,module,digest,quote
+from compose_model import freeze,evaluate,archive,load,replay,require,module,digest,quote,project,extend_frozen
 class Session:
     """Borrow one idle application connection. Caller owns the connection and its revision."""
     def __init__(self,db,app,*,owner=None,create=False,backend='janus'):
@@ -18,11 +18,22 @@ class Session:
         prior=self.evidence(reuse) if reuse else None
         execution={} if workers is not None else None
         b=evaluate(frozen,prior,reused,workers=1 if workers is None else workers,execution=execution)
+        return self._record(b,reused,execution)
+    def _record(self,b,reused,execution):
         pin=archive(self.db,b)
         inputs=[dict(pin=pin,index=i)for i in range(len(b['variants']))]
         r=self.api.review(inputs,b['metric'],b['order'])
         return dict(id=r['id'],pin=pin,prior=r['prior'],revision=r['revision'],metric=r['metric'],
-                    order=r['order'],maximum=b.get('maximum',{}),winner=r['winner'],quotes=r['quotes'],reused=reused,**(dict(execution=execution) if execution is not None else {}))
+                    order=r['order'],maximum=b.get('maximum',{}),winner=r['winner'],quotes=r['quotes'],reused=reused,**(dict(extension=b['extension'])if 'extension'in b else {}),**(dict(execution=execution) if execution is not None else {}))
+    def extend(self,id,index,suffixes,*,workers=None):
+        parent=self.evidence(id)
+        require(self.path.read_text()==parent['app'],'restore the original SQLite app module')
+        require(self.state()==project(parent),'live state changed, compare again')
+        frozen=extend_frozen(parent,id,index,suffixes)
+        execution={} if workers is not None else None
+        b=evaluate(frozen,workers=1 if workers is None else workers,execution=execution)
+        require(digest(b['variants'][1])==digest(parent['variants'][index]),'saved candidate replay changed')
+        return self._record(b,[],execution)
     def evidence(self,id,*,rerun=False):
         review=self.api.inspect(id)
         pin=review['inputs'][0]['pin']

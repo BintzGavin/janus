@@ -21,6 +21,7 @@ const engine=digest(readFileSync(new URL(import.meta.url),'utf8'))
 // remain readable and replayable without changing earlier receipt hashes.
 const pairwiseEngine='b7ff4b2d4b6b7dc04b09eb5d64f16e009272775048adfbfa9253a387dc00ba80'
 const routeEngine='a4ec751057571169d3807ca3e33c521d5cc2445090d075900cf73c40192dfb5b'
+const prefixEngine='c937806a1f0bcc49ee4b919037bdba6b750aab848848440a41a89da045891e4f'
 const prefixBudget=4*1024*1024
 function explicitRoutes(routes,names){
   need(Array.isArray(routes)&&routes.length>=1&&routes.length<=64,'expected 1–64 explicit routes')
@@ -50,6 +51,19 @@ export function source(file,state){
           ...(routes===undefined?{}:{routes:explicitRoutes(routes,names)}),
           ...(prefixReuse===undefined?{}:{prefixReuse})}
 }
+// Extend a saved candidate using the exact archived programs and base, not
+// mutable policy files on disk. The parent remains an explicit candidate.
+export function extendSpec(bundle,id,index,suffixes,state){
+  need(Number.isInteger(index)&&index>0&&index<bundle.variants.length,'choose a saved non-current branch')
+  const {spec}=bundle
+  need(digest(spec.base)===digest(state),'live state changed, compare again')
+  const parent=bundle.variants[index], prefix=parent.label.split('+')
+  need(prefix.length&&prefix.every(k=>Object.hasOwn(spec.programs,k)),'invalid saved route')
+  need(Array.isArray(suffixes)&&suffixes.length<=63,'expected 1–63 suffix routes')
+  const extra=explicitRoutes(suffixes,spec.names)
+  const routes=explicitRoutes([prefix,...extra.map(path=>[...prefix,...path])],spec.names)
+  return {...spec,engine,routes,extension:{review:id,pin:digest(bundle),index}}
+}
 async function load(text){
   const m=await import('data:text/javascript;base64,'+Buffer.from(text).toString('base64'))
   need(typeof m.default==='function','expected a default function')
@@ -57,7 +71,7 @@ async function load(text){
 }
 export async function evaluate(spec,old){
   const legacy=!Object.hasOwn(spec,'prefixReuse')&&(spec.engine===routeEngine||spec.engine===pairwiseEngine&&!Object.hasOwn(spec,'routes'))
-  need((spec.engine===engine||legacy)&&spec.node===process.version,'use the original engine and Node version')
+  need((spec.engine===engine||spec.engine===prefixEngine||legacy)&&spec.node===process.version,'use the original engine and Node version')
   need(spec.prefixReuse===undefined||typeof spec.prefixReuse==='boolean','prefixReuse must be boolean')
   const {base,names,write,maximum,programs,metric}=freeze(spec)
   const routes=Object.hasOwn(spec,'routes')?[[],...explicitRoutes(spec.routes,names)]:[[],...names.map(n=>[n]),...names.flatMap(a=>names.filter(b=>b!==a).map(b=>[a,b]))]

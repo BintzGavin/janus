@@ -91,6 +91,30 @@ From the Python SDK pass routes directly: `s.compare(files, routes=[["receive", 
 
 Order is min or max. Store deterministic rules with no mutable dependencies, external imports beyond a fixed runtime, clocks or side effects. Programs execute with the user's permissions. The session cannot isolate untrusted code or reverse outside effects. JSON allows 240,000 encoded input bytes per review, including embedded evidence. Other provider limits apply. SQLite allows 8 MiB per evidence bundle. Its evidence write precedes review creation and may leave an unattached record after interruption. History grows without automatic pruning.
 
+## Extend a saved candidate without adopting it
+
+Explore the consequences of a promising branch before committing any of its changes. Save a normal comparison and pick a non-current route by its review ID and index. Write an array of one to 63 distinct, nonempty suffix routes using policy names from that saved comparison:
+
+```json
+[
+  ["dispatch"],
+  ["receive", "dispatch"],
+  ["reserve", "dispatch"]
+]
+```
+
+Then compare the selected branch and its extensions:
+
+```sh
+janus compose extend project.json REVIEW_ID INDEX suffixes.json
+```
+
+Row 0 remains the original live state. Row 1 is the exact selected candidate. The following rows append each suffix to its saved route, up to the existing 12-stage limit. Janus reads the frozen policy and score sources from the archived comparison, not their current disk versions, replays from the original base and checks that the selected candidate still matches its saved outcome. The new evidence records the parent review ID, evidence pin and index; another extension can use that new review. The original plan and policy files need not remain on disk. SQLite still requires its pinned application module to be available. JSON preserves the saved prefix-reuse setting; Python SDK callers may explicitly choose SQLite worker count.
+
+No intermediate route is adopted. To commit, approve an index from the new review. The ordinary revision and state checks apply; adoption changes the live business state once using the complete selected delta, and reversal restores its original fields. An intervening live edit, even at an unchanged revision, prevents further extension of the older base. This feature is for already-declared deterministic policy sources; it does not import newly authored policies into an old branch.
+
+Python: `s.extend(review_id, index, suffixes, workers=4)` (omit workers for serial evaluation). JavaScript: `await s.extend(reviewId, index, suffixes)`. Run `python3 -BS qa/compose-extend.py` for both real persisted providers, or pass a trusted earlier checkout to verify compatibility with its archived comparison.
+
 ## Share common prefixes in pure JSON routes
 
 For trusted JSON policies whose only state is the supplied frozen draft, set `"prefixReuse": true` in the plan. Each route still starts from the same base revision and produces the same saved draft, score and eligibility. Within that comparison, a prefix of policy names shared by several routes executes once; later routes start from its immutable intermediate draft instead of repeating those steps. Distinct orderings are never collapsed merely because their scores match.

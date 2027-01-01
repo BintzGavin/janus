@@ -23,6 +23,7 @@ async function main({cfg,op,args,fresh}){
     switch(op){
       case 'init':case 'attach':return {...cfg,owner:s.owner}
       case 'compare':return await s.compare(plan,{reuse:!fresh})
+      case 'extend':return await s.extend(...args)
       case 'history':return s.history()
       case 'state':return s.state()
       case 'export':return s.evidence(id)

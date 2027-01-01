@@ -47,6 +47,15 @@ def explicit_routes(routes,names):
         require(key not in seen,'duplicate route')
         seen.add(key)
     return routes
+def extend_frozen(bundle,id,index,suffixes):
+    require(type(index)is int and 0<index<len(bundle['variants']),'choose a saved non-current branch')
+    require(type(suffixes)is list and len(suffixes)<=63,'expected 1–63 suffix routes')
+    prefix=bundle['variants'][index]['path']
+    require(prefix and all(k in bundle['policies']for k in prefix),'invalid saved route')
+    extra=explicit_routes(suffixes,bundle['names'])
+    routes=explicit_routes([prefix,*[prefix+path for path in extra]],bundle['names'])
+    frozen={k:bundle[k]for k in ('app','policies','names','base','revision','pairs','python')}
+    return dict(frozen,routes=routes,extension=dict(review=id,pin=digest(bundle),index=index))
 def freeze(db,app_path,files,*,pairs=True,routes=None):
     source=Path(app_path).read_text()
     app=module(source)
@@ -181,5 +190,6 @@ def replay(db,pin):
     b=load(db,pin)
     frozen={k:b[k]for k in ['app','policies','names','base','revision','pairs','python']}
     if 'routes' in b:frozen['routes']=b['routes']
+    if 'extension' in b:frozen['extension']=b['extension']
     require(digest(evaluate(frozen))==pin,'replay mismatch')
     return b

@@ -13,6 +13,7 @@ HELP="""Janus Compose   •   compare trusted policies on one local draft
   init STORE FILE PLAN PROJECT       enroll once and write a new descriptor
   attach STORE FILE PLAN PROJECT OWNER   reconnect to an existing Compose owner
   compare PROJECT [--fresh]          record another comparison
+  extend PROJECT ID INDEX SUFFIXES_JSON  compare extensions of a saved branch
   diff PROJECT ID INDEX              inspect exact proposed change
   approve PROJECT ID INDEX KEY       explicit selection
   recover PROJECT ID adopt|undo KEY  look up a confirmed receipt
@@ -100,7 +101,7 @@ def start(store,directory):
     return dict(project=str(project),**run(cfg,'compare'))
 def short(r,op):
     if op in ('init','attach'):return dict(store=r['store'],owner=r['owner'])
-    if op in ('start','preview','compare'):
+    if op in ('start','preview','compare','extend'):
         metric=r['metric']
         limits=r['maximum']
         seen={}
@@ -111,7 +112,7 @@ def short(r,op):
             reason='unchanged' if not q['changed'] else 'eligible' if ok else 'over limit' if any(q[k]>n for k,n in limits.items()) else 'app veto'
             return [i,q['strategy'],q[metric],q[metric]-r['quotes'][0][metric],*(q[k]for k in limits),reason,first if first!=i else None]
         why='no eligible change' if r['winner'] is None else r['order']+' '+metric+' among eligible changes, first in a tie'
-        return dict(**{k:r[k]for k in ('project','id','pin','revision','metric','order','winner','reused','execution')if k in r},
+        return dict(**{k:r[k]for k in ('project','id','pin','revision','metric','order','winner','reused','execution','extension')if k in r},
                     maximum=limits,selection=why,columns=['index','strategy','value','delta',*limits,'status','sameAs'],rows=[row(i,q)for i,q in enumerate(r['quotes'])])
     if op in ('recover','approve','undo'):
         return dict(id=r['id'],revision=r['state']['revision'],stateHash=digest(r['state']),input=r['input'],parent=r['parent'])
@@ -121,7 +122,7 @@ def main(argv):
     op,*args=argv
     opts={a for a in args if a.startswith('--')}
     args=[a for a in args if a not in opts]
-    sizes=dict(version=0,start=2,preview=3,init=4,attach=5,compare=1,diff=3,approve=4,recover=4,undo=4,history=1,state=1,replay=2,export=2)
+    sizes=dict(version=0,start=2,preview=3,init=4,attach=5,compare=1,extend=4,diff=3,approve=4,recover=4,undo=4,history=1,state=1,replay=2,export=2)
     require(len(args)==sizes.get(op) and opts<=({'--full','--fresh'}if op=='compare'else{'--full'}),'see janus compose help')
     if op=='version':r=dict(version=VERSION,project='compose.project/1',providers=['json','sqlite'])
     elif op=='start':r=start(*args)
@@ -131,9 +132,10 @@ def main(argv):
     elif op in ('init','attach'):r=setup(*args)
     else:
         project,*rest=args
-        if op in ('approve','diff'):
+        if op in ('approve','diff','extend'):
             require(rest[1].isascii() and rest[1].isdigit(),'use a nonnegative index')
             rest[1]=int(rest[1])
+        if op=='extend':rest[2]=read(rest[2])
         cfg=read(project)
         require(cfg.get('owner'),'expected original owner')
         r=run(cfg,op,rest,'--fresh'in opts)

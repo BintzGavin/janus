@@ -1,4 +1,4 @@
-import {source,evaluate,need,digest} from './compose_engine.mjs'
+import {source,evaluate,need,digest,extendSpec} from './compose_engine.mjs'
 export async function session(file,{owner,create=false,backend='janus'}={}){
   need(create?!owner:!!owner,'supply the original owner')
   need(backend==='janus','unknown controller')
@@ -18,6 +18,13 @@ export async function session(file,{owner,create=false,backend='janus'}={}){
       const last=reuse&&c.history().at(-1)
       const {bundle,reused,execution}=await evaluate(spec,last?c.inspect(last.id).bundle:null)
       return {...c.review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
+    },
+    async extend(id,index,suffixes){
+      const parent=c.inspect(id).bundle
+      const spec=extendSpec(parent,id,index,suffixes,c.state())
+      const {bundle,reused,execution}=await evaluate(spec)
+      need(digest(bundle.variants[1])===digest(parent.variants[index]),'saved candidate replay changed')
+      return {...c.review(bundle),maximum:spec.maximum,reused,extension:spec.extension,...(spec.prefixReuse!==undefined?{execution}:{})}
     },
     evidence(id){return c.inspect(id).bundle},
     async replay(id){
