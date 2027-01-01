@@ -573,3 +573,11 @@ Run `python3 -BS qa/sqlite-table-projection-cross.py` for a real normalized
 SQLite cross-runtime fixture with independent process exits after commit,
 nonwinner selection, original-key recovery and reversal, stale state,
 trigger rollback and unrelated resource isolation.
+
+### Awaitable local executable storage consumer (Python)
+
+Import `ExecutableDocumentStore` from
+`swirlcreative_janus_source.janus_executable_store` to connect the existing
+awaitable Python document provider or saved Node Compose decision consumer
+to a trusted application executable. See the
+[executable consumer example and wire boundaries](ASYNC-DOCUMENT.md#application-executable-storage-consumers-in-python).

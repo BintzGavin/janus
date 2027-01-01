@@ -394,3 +394,56 @@ TEXT and NULL fields when sharing a journal. SQLite REAL 12.0 can appear as
 Number 12 in Node, but Python rejects REAL even when integral. Use actual
 INTEGER storage for portability. The Python saved-decision client
 does not execute JavaScript policy code.
+
+## Application executable storage consumers in Python
+
+A Python service can use the existing executable storage wire without
+hand-written process and framing logic:
+
+```python
+from swirlcreative_janus_source.janus_executable_store import ExecutableDocumentStore
+from swirlcreative_janus_source.compose_async_document_client import async_compose_document_client
+
+storage = ExecutableDocumentStore(
+    "/absolute/path/to/application",
+    ["--resource", "clinic-north"],
+    timeout_ms=5000,
+)
+session = await async_compose_document_client(storage, owner=original_owner)
+# Inspect and choose a saved eligible Node Compose decision explicitly.
+# Recover with its original review, action and request key after uncertainty.
+```
+
+Use the same adapter with `async_document_provider` for native Python
+application policy callbacks. Python's saved Compose consumer does not
+execute JavaScript policies. The application process owns all business
+state, transaction boundaries, journal and durable compare-and-swap.
+Preserve the complete prior snapshot, including opaque identity fields.
+
+The helper launches a trusted absolute executable directly, no shell,
+once per exchange. It sends one bounded UTF-8 JSON line and EOF, drains
+stdout and stderr concurrently, checks clean direct-child exit, and
+accepts exactly one literal `result` response member. A CAS response must
+be a JSON boolean. Contradictory duplicate keys, malformed UTF-8/framing,
+nonfinite or unsafe numbers and negative zero identities are rejected.
+Sign-sensitive or larger identities should be strings. Requests and
+responses are capped at 8 MiB including LF; stderr at 64 KiB, without
+returning its contents. The deadline is 1–60,000 ms, default 5,000. The
+async wrapper uses the Python executor for nonblocking pipe supervision;
+OS startup, executor scheduling and final process cleanup can extend wall
+time. An expired queued request does not start a child. On timeout or
+cancellation the worker terminates and reaps the direct child/process group.
+Trusted children must not detach descendants. This is not a sandbox or
+arbitrary process execution service.
+
+No automatic replay or retry is performed. A committed mutation followed by
+exit, missing or partial response, timeout or cancellation is not a
+definite negative CAS result. The existing provider quarantines uncertain
+writes; retain the original owner and request key and recover before another
+mutation.
+
+Run `python3 -BS qa/python-executable-storage.py` with Python 3.12 and Node
+24 for the normalized clinic appointment example. It exercises real
+separate processes, explicit saved nonwinner, stale/CAS rejection, rollback,
+committed lost/partial/cancelled acknowledgement, original recovery and
+undo, and actual deadline/cancellation child cleanup.
