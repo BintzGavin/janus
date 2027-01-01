@@ -91,6 +91,18 @@ From the Python SDK pass routes directly: `s.compare(files, routes=[["receive", 
 
 Order is min or max. Store deterministic rules with no mutable dependencies, external imports beyond a fixed runtime, clocks or side effects. Programs execute with the user's permissions. The session cannot isolate untrusted code or reverse outside effects. JSON allows 240,000 encoded input bytes per review, including embedded evidence. Other provider limits apply. SQLite allows 8 MiB per evidence bundle. Its evidence write precedes review creation and may leave an unattached record after interruption. History grows without automatic pruning.
 
+## Share common prefixes in pure JSON routes
+
+For trusted JSON policies whose only state is the supplied frozen draft, set `"prefixReuse": true` in the plan. Each route still starts from the same base revision and produces the same saved draft, score and eligibility. Within that comparison, a prefix of policy names shared by several routes executes once; later routes start from its immutable intermediate draft instead of repeating those steps. Distinct orderings are never collapsed merely because their scores match.
+
+For example, `["receive", "reserve", "dispatch"]` and `["receive", "reserve", "reassign"]` share the first two stages. The result includes optional `execution` counters for actual policy steps, skipped prefix steps, skipped complete-route steps from an earlier matching review, and cached encoded draft bytes. The counters are outside replay evidence. The prefix cache is scoped to one evaluation and capped at 4 MiB of encoded intermediate drafts; if a prefix cannot fit, the engine computes it normally. This cap is not a total process memory limit or the persistent evidence size limit.
+
+Use this only for deterministic, state-only policies and scoring: no module-global mutations, hidden inputs, clocks or externally visible effects. Without the flag, evaluation follows the original route-by-route execution. Set it to false to measure the ordinary path. SQLite rejects this option; its application module and connection semantics have not been qualified for shared intermediate state. Earlier pairwise and explicit-route JSON review evidence remains replayable on the same Node version.
+
+Actual source checks: `node qa/compose-prefix.mjs` compares complete drafts, metrics, eligibility and order, and `python3 -BS qa/compose-prefix-cli.py` runs persisted JSON preview, selection and reversal. Supply the earlier trusted checkout as an argument for an actual prior-engine comparison.
+
+On the observed Node 24.24.0 host, the existing energy scheduling application with 64 seven-stage routes sharing prefixes ran 448 policy stages normally and 100 with prefix reuse. Median in-process evaluation over five alternating runs was approximately 160 ms versus 40 ms. A 25-route cohort fell from 150 to 40 stages (52 ms versus 14 ms); a six-route cohort from 13 to 7 (6.9 ms versus 4.9 ms). All outcomes matched. These are source-level evaluation timings, not end-to-end adoption, all workloads, or a security sandbox.
+
 ## Use the SDK from source or an installed slot
 
 For Node, import the module from the selected slot. In a source checkout, substitute the absolute path to `sdk/janus_compose.mjs` for the installed import below. Keep a session while issuing serial calls. The CLI launches Node for each JSON operation.

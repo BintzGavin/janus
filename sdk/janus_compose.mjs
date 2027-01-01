@@ -16,8 +16,8 @@ export async function session(file,{owner,create=false,backend='janus'}={}){
     async compare(plan,{reuse=true}={}){
       const spec=source(plan,c.state())
       const last=reuse&&c.history().at(-1)
-      const {bundle,reused}=await evaluate(spec,last?c.inspect(last.id).bundle:null)
-      return {...c.review(bundle),maximum:spec.maximum,reused}
+      const {bundle,reused,execution}=await evaluate(spec,last?c.inspect(last.id).bundle:null)
+      return {...c.review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
     },
     evidence(id){return c.inspect(id).bundle},
     async replay(id){

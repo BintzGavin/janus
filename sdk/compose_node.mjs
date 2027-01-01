@@ -9,11 +9,11 @@ async function main({cfg,op,args,fresh}){
     need(Number.isSafeInteger(base.revision)&&base.revision>=0,'expected nonnegative integer revision')
     const spec=source(plan,base)
     if(op==='preview'){
-      const {bundle}=await evaluate(spec)
+      const {bundle,execution}=await evaluate(spec)
       const quotes=offers(bundle),{metric,order}=spec
       const winner=quotes.map((q,i)=>i).filter(i=>quotes[i].eligible)
         .sort((i,j)=>(quotes[i][metric]-quotes[j][metric])*(order==='min'?1:-1))[0]??null
-      return {pin:digest(bundle),revision:base.revision,metric,order,maximum:spec.maximum,quotes,winner}
+      return {pin:digest(bundle),revision:base.revision,metric,order,maximum:spec.maximum,quotes,winner,...(spec.prefixReuse!==undefined?{execution}:{})}
     }
     if(op==='init')need(_janus===undefined,'already enabled, use the original owner with attach')
   }

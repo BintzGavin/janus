@@ -26,6 +26,7 @@ def plans(cfg):
     spec=read(plan)
     require(spec['schema']=='compose.sqlite/1' and type(spec['policies'])is list,'expected compose.sqlite/1')
     require('routes' not in spec or type(spec['routes'])is list,'expected explicit routes array')
+    require('prefixReuse' not in spec,'prefixReuse is available only for pure JSON routes')
     return plan.parent/spec['app'],[plan.parent/file for file in spec['policies']],spec.get('routes')
 def sql(cfg,op,args,fresh):
     path=Path(cfg['file'])
@@ -106,7 +107,7 @@ def short(r,op):
             reason='unchanged' if not q['changed'] else 'eligible' if ok else 'over limit' if any(q[k]>n for k,n in limits.items()) else 'app veto'
             return [i,q['strategy'],q[metric],q[metric]-r['quotes'][0][metric],*(q[k]for k in limits),reason,first if first!=i else None]
         why='no eligible change' if r['winner'] is None else r['order']+' '+metric+' among eligible changes, first in a tie'
-        return dict(**{k:r[k]for k in ('project','id','pin','revision','metric','order','winner','reused')if k in r},
+        return dict(**{k:r[k]for k in ('project','id','pin','revision','metric','order','winner','reused','execution')if k in r},
                     maximum=limits,selection=why,columns=['index','strategy','value','delta',*limits,'status','sameAs'],rows=[row(i,q)for i,q in enumerate(r['quotes'])])
     if op in ('recover','approve','undo'):
         return dict(id=r['id'],revision=r['state']['revision'],stateHash=digest(r['state']),input=r['input'],parent=r['parent'])

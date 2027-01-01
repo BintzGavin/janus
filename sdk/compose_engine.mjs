@@ -20,6 +20,8 @@ const engine=digest(readFileSync(new URL(import.meta.url),'utf8'))
 // Exact RC14 pairwise engine identity. Its frozen spec and evaluation order
 // remain readable and replayable without changing earlier receipt hashes.
 const pairwiseEngine='b7ff4b2d4b6b7dc04b09eb5d64f16e009272775048adfbfa9253a387dc00ba80'
+const routeEngine='a4ec751057571169d3807ca3e33c521d5cc2445090d075900cf73c40192dfb5b'
+const prefixBudget=4*1024*1024
 function explicitRoutes(routes,names){
   need(Array.isArray(routes)&&routes.length>=1&&routes.length<=64,'expected 1–64 explicit routes')
   const known=new Set(names), seen=new Set()
@@ -37,14 +39,16 @@ const freeze=x=>{
 }
 export function source(file,state){
   const read=p=>readFileSync(resolve(dirname(file),p),'utf8')
-  const {schema,write,score,metric,order,policies,maximum={},routes}=JSON.parse(readFileSync(file))
+  const {schema,write,score,metric,order,policies,maximum={},routes,prefixReuse}=JSON.parse(readFileSync(file))
   need(schema==='compose.json/1' && name(write) && write!=='revision' && Object.hasOwn(state,write),'expected an existing draft field')
   need(name(metric) && ['min','max'].includes(order) && plain(maximum) && Object.values(maximum).every(Number.isSafeInteger),'expected metric, order and integer limits')
+  need(prefixReuse===undefined||typeof prefixReuse==='boolean','prefixReuse must be boolean')
   const names=Object.keys(policies)
   need(names.length && names.length<=6 && names.every(k=>name(k)&&k!=='current'),'expected 1–6 named policies')
   return {engine,node:process.version,schema,write,metric,order,maximum,names,base:JSON.parse(canonical(state)),score:read(score),
           programs:Object.fromEntries(names.map(k=>[k,read(policies[k])])),
-          ...(routes===undefined?{}:{routes:explicitRoutes(routes,names)})}
+          ...(routes===undefined?{}:{routes:explicitRoutes(routes,names)}),
+          ...(prefixReuse===undefined?{}:{prefixReuse})}
 }
 async function load(text){
   const m=await import('data:text/javascript;base64,'+Buffer.from(text).toString('base64'))
@@ -52,12 +56,31 @@ async function load(text){
   return m.default
 }
 export async function evaluate(spec,old){
-  need((spec.engine===engine||spec.engine===pairwiseEngine&&!Object.hasOwn(spec,'routes')) && spec.node===process.version,'use the original engine and Node version')
+  const legacy=!Object.hasOwn(spec,'prefixReuse')&&(spec.engine===routeEngine||spec.engine===pairwiseEngine&&!Object.hasOwn(spec,'routes'))
+  need((spec.engine===engine||legacy)&&spec.node===process.version,'use the original engine and Node version')
+  need(spec.prefixReuse===undefined||typeof spec.prefixReuse==='boolean','prefixReuse must be boolean')
   const {base,names,write,maximum,programs,metric}=freeze(spec)
   const routes=Object.hasOwn(spec,'routes')?[[],...explicitRoutes(spec.routes,names)]:[[],...names.map(n=>[n]),...names.flatMap(a=>names.filter(b=>b!==a).map(b=>[a,b]))]
-  const {programs:omit,names:other,routes:enumeration,...constant}=spec
+  const {programs:omit,names:other,routes:enumeration,prefixReuse:reuseOption,...constant}=spec
   const scope=digest(constant), reused=[], variants=[]
   const cache=old?.scope===scope?old.variants:[]
+  // Opt-in for pure state transforms. Reuse only prefixes that actually
+  // occur in two or more routes of this same frozen comparison.
+  const counts=new Map(), prefixes=new Map()
+  const execution={steps:0,skippedPrefixSteps:0,skippedWholeRouteSteps:0,prefixBytes:0}
+  if(spec.prefixReuse){
+    for(const route of routes)for(let i=1;i<=route.length;i++){
+      const key=route.slice(0,i).join('+')
+      counts.set(key,(counts.get(key)||0)+1)
+    }
+  }
+  function remember(key,draft,encoded){
+    if((counts.get(key)||0)<2||prefixes.has(key))return
+    const size=Buffer.byteLength(encoded===undefined?canonical(draft):encoded)
+    if(size>prefixBudget-execution.prefixBytes)return
+    prefixes.set(key,freeze(draft))
+    execution.prefixBytes+=size
+  }
   const score=await load(spec.score)
   const measure=draft=>{
     const metrics=score(freeze({...base,[write]:draft}))
@@ -69,19 +92,30 @@ export async function evaluate(spec,old){
     const label=route.join('+')||'current'
     const prior=cache.find(v=>v.label===label)
     if(prior && route.every(k=>old.spec.programs[k]===programs[k])){
-      reused.push(label);variants.push(prior);continue
+      reused.push(label);variants.push(prior);execution.skippedWholeRouteSteps+=route.length;remember(label,prior.draft);continue
     }
-    let draft=base[write]
-    for(const k of route){
-      const run=await load(programs[k])
-      draft=JSON.parse(canonical(run(freeze({...base,[write]:draft}),x=>measure(structuredClone(x)))))
+    let draft=base[write],start=0
+    if(spec.prefixReuse){
+      for(let i=route.length;i>0;i--){
+        const key=route.slice(0,i).join('+')
+        if(prefixes.has(key)){
+          draft=prefixes.get(key);start=i;execution.skippedPrefixSteps+=i;break
+        }
+      }
+    }
+    for(let i=start;i<route.length;i++){
+      const run=await load(programs[route[i]])
+      const encoded=canonical(run(freeze({...base,[write]:draft}),x=>measure(structuredClone(x))))
+      draft=JSON.parse(encoded)
+      execution.steps++
+      if(spec.prefixReuse)remember(route.slice(0,i+1).join('+'),draft,encoded)
     }
     const metrics=measure(draft)
     const excess=Object.fromEntries(Object.entries(maximum).filter(([k,n])=>metrics[k]>n).map(([k,n])=>[k,metrics[k]-n]))
     const changed=canonical(draft)!==canonical(base[write])
     variants.push({label,metrics,draft,excess,changed,eligible:changed&&!Object.keys(excess).length})
   }
-  return {bundle:{spec,scope,variants},reused}
+  return {bundle:{spec,scope,variants},reused,execution}
 }
 export function offers(b){
   return b.variants.map(({label,metrics,draft,eligible,excess,changed})=>{
