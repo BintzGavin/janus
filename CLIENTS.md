@@ -666,3 +666,14 @@ TSC=/absolute/path/to/typescript/bin/tsc python3 -BS qa/sqlite-view-projection-p
 It checks inferred projected fields and disallows writable view fields and
 mixed view/table selectors. This is compile-time API guidance; the runtime
 mapping and transaction checks remain authoritative.
+
+### Java application-owned executable storage
+
+The dependency-free [Java 21 storage producer](sdk/java/README.md) lets a JVM
+application supply its own read and atomic CAS callbacks over the existing
+bounded executable protocol. It is an owner adapter, not a Java Compose
+consumer or policy engine. The [synthetic work-order example](examples/java-workorders/README.md)
+uses an actual Java-owned local snapshot and journal. Run
+`python3 -BS qa/java-owner/package.py` to compile the source and exercise
+installed Node and Python consumers through explicit decisions, cross-runtime
+original-key recovery after real postpublication child exit, reversal and stale CAS.
