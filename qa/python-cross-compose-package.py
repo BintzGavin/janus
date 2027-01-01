@@ -16,7 +16,8 @@ def main():
   wheel,=out.glob('*.whl')
   with zipfile.ZipFile(wheel)as z:
    assert z.testzip()is None
-   assert {'swirlcreative_janus_source/compose_document_client.py','swirlcreative_janus_source/janus_document.py','swirlcreative_janus_source/janus_compose.mjs','swirlcreative_janus_source/compose_async.mjs'}<=set(z.namelist())
+   assert {'swirlcreative_janus_source/compose_document_client.py','swirlcreative_janus_source/compose_async_document_client.py','swirlcreative_janus_source/janus_document.py','swirlcreative_janus_source/janus_compose.mjs','swirlcreative_janus_source/compose_async.mjs'}<=set(z.namelist())
+   assert z.read('swirlcreative_janus_source/compose_async_document_client.py')==(ROOT/'sdk'/'compose_async_document_client.py').read_bytes()
   venv=d/'venv';run([sys.executable,'-m','venv','--without-pip',venv],d)
   python=venv/'bin/python';run([sys.executable,'-m','pip','--python',python,'install','--no-index','--no-deps',wheel],d)
   sdk=pathlib.Path(run([python,'-IB','-c','import pathlib;from swirlcreative_janus_source import janus;print(pathlib.Path(janus.__file__).parent)'],consumer).strip())
@@ -30,5 +31,8 @@ def main():
   shutil.copyfile(ROOT/'qa'/'compose-cross-node.mjs',consumer/'qa'/'compose-cross-node.mjs')
   shutil.copyfile(ROOT/'examples'/'repair-queue'/'compare.mjs',consumer/'examples'/'repair-queue'/'compare.mjs')
   print(run([python,'-IB',consumer/'qa'/proof.name],consumer).strip())
+  async_proof=ROOT/'qa'/'compose-cross-async-python.py'
+  shutil.copyfile(async_proof,consumer/'qa'/async_proof.name)
+  print(run([python,'-IB',consumer/'qa'/async_proof.name,'--installed'],consumer).strip())
   print('Offline installed namespaced Python wheel cross Compose PASS:',wheel.name,wheel.stat().st_size,'bytes')
 if __name__=='__main__':main()

@@ -150,3 +150,7 @@ stores as journals grow; it does not change the full-snapshot wire format,
 journal retention or size limits. Large persistent histories will eventually
 require a different storage organization; the source adapter does not claim
 constant-size exchanges or universal speed.
+
+## Awaitable saved-decision consumers in Python
+
+For Python services that consume existing Node Compose decisions without evaluating policies, use [the awaitable Python saved-decision client](CROSS-JSON-DECISIONS.md#awaitable-python-decision-consumers). It reuses the same application-owned awaitable storage contract, stages the evidence and explicit decision in one snapshot, and preserves original-owner and original-key recovery after uncertain or cancelled writes.

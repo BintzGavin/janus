@@ -46,3 +46,23 @@ Return `True` from the adapter only after a confirmed atomic commit, or `False` 
 Run `python3 -BS qa/compose-cross-python.py`. The fixture uses a real worker-owned Node SQLite transaction and a real Python sqlite3 connection over the same normalized repair jobs and tenant-specific decision journal. It checks independent schedule outcomes, exact Unicode evidence pin, both directions of approval/reversal/recovery, actual process exit after commit, same-revision stale rejection, a separate connection racing with CAS, uncertain commit quarantine, unrelated tenant rows, and deliberate one-field winner/receipt corruptions. `qa/python-cross-compose-package.py` runs the same exercise with an offline installed namespaced Python wheel.
 
 This is a local normalized SQLite qualification and an application-adapter protocol, not a bundled PostgreSQL driver, generic relational merger, distributed transaction or external-effect reversal. Driver consistency, durability, application schema mapping, and the business meaning of the projection remain the application's responsibility.
+
+## Awaitable Python decision consumers
+
+An asynchronous Python application can use the same saved Node Compose decision and original owner with an application-owned awaitable storage adapter. The client checks the existing evidence, eligibility, ranking and receipts, then applies only the explicitly authorized archived projection. It does not execute JavaScript or evaluate policies.
+
+```python
+from swirlcreative_janus_source.compose_async_document_client import async_compose_document_client
+
+async with await async_compose_document_client(storage, owner=original_owner) as session:
+    evidence = await session.evidence(review_id)
+    # Check the expected evidence and obtain explicit authorization.
+    receipt = await session.approve(review_id, chosen_index, approval_key)
+    assert receipt == await session.recover(review_id, 'adopt', approval_key)
+```
+
+Supply `async read()` and `async commit(prior, next)` under the exact isolated snapshot and atomic state+journal CAS contract. A literal `True` confirms publication; `False` means definite nonpublication. A raised or nonboolean commit response is uncertain. Inspection and explicit adoption or reversal use the same staged snapshot, followed by the actual storage CAS. The client returns the exact receipt, not a second read. It permits one outstanding operation and borrows application storage without closing the driver. Both `approve` and `undo` require explicit request keys; `undo` also requires the original approval key. The client does not enroll owners or expose general state mutation or new comparisons.
+
+If a commit is cancelled while awaiting acknowledgement, its outcome may be unknown even if the driver eventually completes. The original cancellation is preserved with `error.owner` and the handle refuses further writes. Other uncertain commit errors are `CommitUncertain` with that owner. Read-only recovery remains possible if storage is reachable. Recover the original request key using the original owner, and reopen before another decision. Do not replay a mutation to discover its outcome.
+
+Awaitable storage does not automatically make a blocking database driver nonblocking. The application owns its execution strategy. The native fixture `python3 -BS qa/compose-cross-async-python.py` tests a SQLite connection owned by a worker thread, a Node-prepared repair schedule, an explicitly selected alternative, exact receipts, stale-state rejection and post-COMMIT cancellation. It does not imply a distributed database transaction guarantee.
