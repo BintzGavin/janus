@@ -32,6 +32,32 @@ A custom storage adapter supplies `read()` returning a detached `{state,meta,...
 
 [Run the repair queue example](examples/repair-queue) and [qualification](qa/compose-document-backends.mjs). Both the sample and previous file-based starter use exactly the same JSON evaluation engine and evidence pins. On one 64-route repair-scheduling workload, a fresh in-memory review took 19.8 ms median, vs 25.7 ms with a JSON file and 20.4 ms for a SQLite document row. Different durability semantics matter; these timings do not claim a general performance advantage.
 
+## Recompare a saved policy on a different owner
+
+A source review can retain trusted policy evidence even after the original files disappear. To use it on another application-owned JSON document (memory, file, SQLite row or custom CAS), deliberately recompare the archived policy against the recipient's current state.
+
+```js
+// Source owner, before closing its session:
+const evidence = source.evidence(review.id);
+const expectedPin = review.pin; // retain independently in a trusted channel
+
+// Recipient owner, possibly a different backend:
+const fresh = await recipient.compareArchived(evidence, {
+  expectedPin,
+  compatible: (originalState, recipientState) =>
+    recipientApplicationAccepts(originalState, recipientState)
+});
+console.log(fresh.quotes); // inspect fresh alternatives; no business edit
+// Adoption requires a separate, explicit recipient-owner decision:
+const receipt = recipient.approve(fresh.id, chosenIndex, 'recipient-approval');
+```
+
+The expected pin must come independently from a trusted source. It detects alteration but does not authenticate who supplied the code or authorize its execution. Only deliberately trusted, self-contained deterministic modules are appropriate: this operation executes the saved JavaScript score and policy sources without a sandbox. The archive includes the original business data and may be sensitive. Do not use this as a way to accept arbitrary third-party evidence or share business records.
+
+The recipient must supply a synchronous compatibility predicate checking the actual business contract (schema, units, invariants, field meaning); matching JSON keys alone cannot prove compatibility. The SDK checks that the writable field exists, verifies the full archive pin and exact original replay on the recorded engine/Node runtime, then freshly evaluates the saved policy sources on the recipient's current state. An incompatible state or changed revision fails rather than rewriting it. The resulting saved evidence includes `spec.portable.sourcePin` as provenance; it contains no prior owner, review ID, extension ancestry, or approval receipt. Source approval keys/receipts grant no authority on the recipient. The new review's ID and revision belong to the recipient, and its replay and explicit approval/recovery use ordinary backend semantics. No business mutation, cross-owner atomicity, automatic adoption, or ownership transfer occurs. The archive must be retained separately to independently repeat original-source replay later.
+
+[Native portable-policy qualification](qa/compose-portable.mjs) replays repair scheduling after deleting its source files and compares a different repair population on four backends. The receiving application independently checks units and the shape of job data, and confirms the new schedules, receipt isolation, adoption/reversal, stale rejection, and durable reopen for file/SQLite.
+
 ## First use
 
 For a source checkout, first set `J` to the absolute path to `sdk/janus` from the clone root and create a scratch directory. For an installed release kit, set `J` to the absolute path to `local/current/janus`. All examples below use that launcher. Each creates a **new** folder with editable source files, a local application, its project descriptor and a first review. No network or external action is involved.

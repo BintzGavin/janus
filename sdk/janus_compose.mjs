@@ -1,4 +1,4 @@
-import {source,evaluate,need,digest,extendSpec} from './compose_engine.mjs'
+import {source,evaluate,need,digest,extendSpec,canonical} from './compose_engine.mjs'
 import {frontier} from './compose_frontier.mjs'
 import {bind,bindMemory,bindDocument} from './compose_document.mjs'
 import {sqliteDocumentStore} from './janus_sqlite_document.mjs'
@@ -41,6 +41,33 @@ function controller(c){
       const last=reuse&&c.history().at(-1)
       const {bundle,reused,execution}=await evaluate(spec,last?c.inspect(last.id).bundle:null)
       return {...c.review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
+    },
+    // Only trusted code may be replayed; the expected pin must be supplied
+    // independently and the receiving application decides schema compatibility.
+    async compareArchived(evidence,{expectedPin,compatible}={}){
+      need(typeof expectedPin==='string'&&/^[0-9a-f]{64}$/.test(expectedPin),'supply the trusted archived evidence pin')
+      need(typeof compatible==='function','supply an application compatibility check')
+      const archive=JSON.parse(canonical(evidence))
+      need(digest(archive)===expectedPin,'archived evidence pin mismatch')
+      const saved=archive.spec
+      const base=JSON.parse(canonical(c.state()))
+      need(saved?.schema==='compose.json/1'&&typeof saved.write==='string'&&saved.write!=='revision'&&
+           Object.hasOwn(saved.base,saved.write)&&Object.hasOwn(base,saved.write),
+           'incompatible archived write field')
+      // The application, not a superficial shape match, knows which fields,
+      // units, invariants and meanings its policy expects. Copies prevent
+      // the predicate from mutating the archived/recipient review inputs.
+      need(compatible(structuredClone(saved.base),structuredClone(base))===true,'incompatible recipient state')
+      need(digest((await evaluate(saved)).bundle)===expectedPin,'archived evidence replay changed')
+      // Carry only the policy contract. Never transfer the old owner,
+      // review ID, extension ancestry, selected result or approval receipts.
+      const {engine,node,schema,write,metric,order,maximum,names,score,programs,routes,prefixReuse}=saved
+      const spec={engine,node,schema,write,metric,order,maximum,names,base,score,programs,
+        ...(routes===undefined?{}:{routes}),...(prefixReuse===undefined?{}:{prefixReuse}),
+        portable:{sourcePin:expectedPin}}
+      const {bundle,execution}=await evaluate(spec)
+      return {...c.review(bundle),maximum,sourcePin:expectedPin,reused:[],
+        ...(prefixReuse!==undefined?{execution}:{})}
     },
     async extend(id,index,suffixes){
       const parent=c.inspect(id).bundle
