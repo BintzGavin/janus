@@ -323,3 +323,64 @@ Run `python3 -BS qa/decision-intents.py` for a real worker restart and
 receipt-recovery example. The fixture includes a committed mutation followed
 by child exit before local receipt recording, the original owner recovery,
 an explicit reversal and two competing worker processes.
+
+## Awaitable application-owned Python storage
+
+An asyncio application with an awaitable transaction driver can use the
+optional async provider without blocking the event-loop thread on storage
+I/O. Import from `janus_async_document` in a source checkout or
+`swirlcreative_janus_source.janus_async_document` with the installed wheel.
+
+```python
+storage = ApplicationStorage()  # supplied by your application
+s = await async_document_provider(storage, app, contract="repairs/1", create=True)
+owner = s.owner  # retain independently before later decisions
+review = await s.review([{"hours": 3}, {"hours": 7}], "scheduled")
+receipt = await s.approve_receipt_keyed(review["id"], chosen_index, approval_key)
+s.close()
+
+# Reopen the original resource with its saved identity.
+s = await async_document_provider(storage, app, contract="repairs/1", owner=owner)
+receipt = await s.recover(review["id"], "adopt", approval_key)
+```
+
+The application supplies the existing trusted synchronous `view`, `quote`,
+`apply` and `undo` callbacks. Only the storage boundary is awaited, not
+policy CPU work. The caller owns storage. `storage.read()` must return an
+isolated consistent snapshot `{"state": document, "meta": metadata, ...}`,
+omitting meta before first enrollment. Additional adapter identity/token
+fields stay with the original snapshot. `storage.commit(prior, next)` must
+compare the entire original resource, state, metadata and identity, then
+atomically publish the next business state and journal in that resource.
+Return literal True only after confirmed commit, and False only after
+confirmed nonpublication. Throw on uncertainty. Competing writers must
+advance application revisions; the CAS also detects same-revision content
+changes. A normalized-table mapping is possible; no JSON-row migration
+is required.
+
+The provider evaluates with the existing Python engine on a detached snapshot
+and awaits at most one application CAS per operation. The receipt returned
+by a confirmed commit is exact, not refetched. Only explicit keyed adoption
+and reversal are available. Concurrent CAS losers are not retried.
+
+A commit exception, nonboolean result, or cancellation during the commit
+await quarantines writes on that handle. Cancellation propagates. Recover
+read-only using the original owner's review/action/key, and reopen before
+making a new decision. Missing evidence does not authorize resending an
+uncertain mutation. The caller must ensure its adapter can settle/reconcile
+any in-flight transaction before proceeding. CommitUncertain.owner identifies
+an attempted enrollment, not proof of enrollment. A canceled enrollment
+must be inspected in the original trusted journal before retry.
+
+Close is synchronous, refuses while an operation is active, and does not
+close caller storage. There is one outstanding operation per handle; separate
+handles compete through application CAS. The existing synchronous Python
+API and common provider metadata are unchanged.
+
+`python3 -BS qa/async-document-provider.py` exercises actual normalized
+SQLite repair tables with a dedicated application-owned thread, an independent
+ordinary synchronous-engine oracle, real CAS conflict, lost acknowledgement
+and task cancellation after commit, exact original-owner recovery and undo,
+and unchanged second-tenant data. This is a local application adapter
+qualification, not an included remote driver, distributed atomicity, or
+external-effect rollback.
