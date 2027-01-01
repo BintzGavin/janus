@@ -344,5 +344,67 @@ Run `node qa/compose-scenarios.mjs` for four ordinary repair-queue cases,
 independent scanner and ordinary-review evidence checks, one-time source
 snapshot behavior, and a fresh changed SQLite owner's explicit adoption,
 keyed recovery, reversal and unrelated-row preservation. This API is JS/TS
-Compose source; other native clients and Python relational interfaces are
+Compose source. The Python relational counterpart below uses the same pattern
+with its native SQLite evidence format.
+
+### Python relational workload cases
+
+Use the optional SQLite scenario comparison to evaluate the same trusted
+Python policies on different workload snapshots before choosing what to
+test against a live owner.
+
+```python
+from janus_compose import compare_scenarios, scenario_plan_pin
+
+report = compare_scenarios(
+    "app.py", ["urgent.py", "balanced.py"],
+    [("normal", normal_db), ("surge", surge_db)],
+    pairs=False, routes=[["urgent"], ["balanced"]],
+)
+print(report["rows"])
+```
+
+With the installed wheel, import from
+`swirlcreative_janus_source.janus_compose`. Each database is a caller-owned
+idle SQLite connection using default legacy transaction control with
+`PRAGMA query_only=ON` already set. Prefer dedicated read-only connections.
+The SDK reads only the existing declared plain tables and epoch in separate
+ordinary read transactions, requires identical declared SQL and column schemas,
+and leaves the connections open and untouched. This is not a simultaneous
+distributed snapshot or a copy of whole database files. Matching schemas alone
+cannot establish matching business units or invariants: use cases from the
+same trusted application contract.
+
+The plan and routes are captured once. Each case uses the existing relational
+evaluator and yields ordinary evidence, pin and quotes. The matrix compares
+each route with that case's own current baseline: `feasible` means the
+application score and limits pass, `eligible` means ordinary adoption
+eligibility, and `changedRows` counts changed rows in the patch.
+`constraintViolations` reports numeric limits; a case can also be infeasible
+because its application-specific score gate fails.
+
+Use 1–16 unique case IDs, up to 8 MiB encoded declared state, an 8 MiB evidence
+limit per case and a 32 MiB encoded report limit. These are encoded data limits,
+not a runtime or memory sandbox. Trusted ordinary Python policies may execute
+with application permissions; there is no automatic winner or approval.
+
+Before choosing a live action, obtain a fresh actual owner review:
+
+```python
+review = session.compare(["urgent.py", "balanced.py"], pairs=False,
+                         routes=[["urgent"], ["balanced"]])
+assert scenario_plan_pin(session.evidence(review["id"])) == report["planPin"]
+```
+
+Then inspect the fresh live quotes and explicitly select a route with a new
+request key. The plan pin identifies the frozen source/route contract; it
+does not authenticate arbitrary evidence or carry approval authority. If the
+plan has changed, obtain a new decision. Use ordinary recovery and undo on
+the original owner as usual. Retain reports privately because they contain
+business state and source.
+
+Run `python3 -BS qa/compose-scenarios.py` for the native source qualification;
+for an installed wheel, use
+`JANUS_PYTHON_PACKAGE=swirlcreative_janus_source python -B qa/compose-scenarios.py`.
+The existing Python relational session API and JS/TS scenario behavior are
 unchanged.

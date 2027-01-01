@@ -62,3 +62,9 @@ class Session:
     def recover(self,id,action,key):return self.api.recover(id,action,key)
     def history(self):return self.api.history()
     def state(self):return self.api.state()
+
+# Optional detached multi-scenario API; existing Session and evaluator unchanged.
+if __package__:
+    from .compose_scenarios import compare_scenarios,scenario_plan_pin
+else:
+    from compose_scenarios import compare_scenarios,scenario_plan_pin
