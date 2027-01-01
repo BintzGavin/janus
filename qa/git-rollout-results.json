@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "prior_source": "28d75aca8905982061418011f0cef842baa6591b",
+  "git": "2.56.1",
+  "node": "24.24.0",
+  "scope": "trusted dedicated local bare Git ref, source example, no remote or actual deployment",
+  "source_sha256": {
+    "examples/git-rollout/store.mjs": "fb07c0530781957bf72fd2731c749cbea59fbf75e78daef2ee0ebfb51999a235",
+    "examples/git-rollout/README.md": "8c6c2da0a0557bbed224921414d9a28bbbc200d935e5f3fff21534ac42c91526",
+    "qa/git-rollout.mjs": "c2106f775a820fbcd02bf88552d61ace379b991753f2fe02049f88d3f952ae7a",
+    "qa/git-rollout-controls.mjs": "230268ea8dc4524ba8d1a9e4c06aa31df6297b8ad996b04acf6e4e4fbf688d15"
+  },
+  "checks": {
+    "sha1_real_rollout_explicit_adoption_and_receipt_recovery": "pass",
+    "independent_real_ref_cas_conflict": "pass",
+    "worker_exit_after_committed_ref": "pass",
+    "exact_original_owner_key_reversal_and_unrelated_ref": "pass",
+    "sha256_distinct_quota_lifecycle": "pass",
+    "symbolic_ref_existing_refusal": "pass",
+    "unexpected_tree_and_noncanonical_json_refusal": "pass"
+  },
+  "actual_facts": {
+    "commits_in_sha1_fixture": 7,
+    "definitely_unchanged_cas": 1,
+    "lost_reply_exit": 91,
+    "final_revision": 2
+  },
+  "log_sha256": {
+    "janus-git-rollout-final.log": "31921234a51d454352b6ec7450779d02cc0c86173e7412d0c1723c4a6d8eecbf",
+    "janus-git-rollout-controls.log": "8a039ab2c06e2f8e52a197523cf31b999cf0bcc1e8376108844cc57fdbb99ef9"
+  }
+}

@@ -89,7 +89,7 @@ The test builds using the invoking interpreter and installs into a fresh environ
 
 ## Compare inside existing application state
 
-The JavaScript Compose subpath now exposes process-lifetime `memorySession(initial)`, application-owned `sqliteDocumentSession(db,options)`, and `documentSession(storage,options)` for cooperating isolated reads and atomic state/receipt replacement. The existing regular-file session and relational SQLite Compose profile remain available. All JSON document sessions use the same exact policy engine and explicit review, approval, recovery and reversal.
+The JavaScript Compose subpath now exposes process-lifetime `memorySession(initial)`, application-owned `sqliteDocumentSession(db,options)`, and `documentSession(storage,options)` for cooperating isolated reads and atomic state/receipt replacement. The existing regular-file session and relational SQLite Compose profile remain available. All JSON document sessions use the same exact policy engine and explicit review, approval, recovery and reversal. The [application-owned Git rollout example](examples/git-rollout/README.md) demonstrates a different local storage model: atomically publish an ordinary configuration and its decision journal in one Git ref update, with actual conflict and lost-reply recovery. It uses no remote or database server.
 
 Try the [repair queue application](examples/repair-queue) and [four-provider qualification](qa/compose-document-backends.mjs). Memory sessions do not survive process exit. Custom storage must supply its own concurrency and durability semantics.
 
