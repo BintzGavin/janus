@@ -1,0 +1,210 @@
+"""Declarative fixed-membership SQLite mapping with Node-compatible binding."""
+import hashlib
+import json
+import re
+if __package__:
+    from .janus_sqlite_projection import SQLiteProjectionStore
+    from .janus_document import check, num, raw
+else:
+    from janus_sqlite_projection import SQLiteProjectionStore
+    from janus_document import check, num, raw
+
+MAX_ROWS = 10000
+MAX_FIELDS = 32
+MAX_COLLECTIONS = 8
+SAFE = 2**53 - 1
+
+
+def _name(x):
+    return type(x) is str and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', x) is not None
+
+
+def _text(x):
+    if type(x) is not str:
+        return False
+    try:
+        x.encode('utf-8')
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def _integer(x):
+    return type(x) is int and abs(x) <= SAFE
+
+
+def _scalar(x):
+    return x is None or _integer(x) or _text(x)
+
+
+def _key(x):
+    return _integer(x) or _text(x) and bool(x) and '\0' not in x
+
+
+def _exact(x, keys):
+    return type(x) is dict and set(x) == set(keys)
+
+
+def _quote(x):
+    # Only previously validated ASCII identifiers reach this function.
+    return '"' + x + '"'
+
+
+def _same(a, b):
+    return type(a) is type(b) and a == b
+
+
+class SQLiteTableProjectionStore(SQLiteProjectionStore):
+    """Fixed membership in trusted ordinary main-schema tables, exact metadata CAS.
+
+    Mapping keys intentionally match the Node options and fingerprint schema.
+    The application owns the connection, schema, resource scope and durability.
+    """
+    def __init__(self, db, *, resource, revision, collections):
+        check(not db.in_transaction, 'use an idle application SQLite connection')
+        check(_exact(revision, ('table', 'keyColumn', 'key', 'column'))
+              and all(_name(revision[k]) for k in ('table', 'keyColumn', 'column'))
+              and revision['keyColumn'] != revision['column']
+              and _key(revision['key']), 'invalid revision row mapping')
+        check(type(collections) is dict and 1 <= len(collections) <= MAX_COLLECTIONS
+              and all(_name(n) and n not in ('revision', 'constructor', 'prototype') for n in collections),
+              'invalid collection mappings')
+        rv = dict(revision)
+
+        def query(sql, args=()):
+            cursor = db.cursor()
+            try:
+                cursor.row_factory = None
+                return cursor.execute(sql, args).fetchall()
+            finally:
+                cursor.close()
+
+        def update(sql, args):
+            cursor = db.execute(sql, args)
+            try:
+                check(cursor.rowcount == 1, 'projection write did not affect exactly one row')
+            finally:
+                cursor.close()
+
+        tables = dict(query("SELECT name,type FROM pragma_table_list WHERE schema='main'"))
+        used = set()
+
+        def verify_fields(table, cols):
+            check(_name(table) and not table.lower().startswith('sqlite_')
+                  and table.lower() != 'janus_projection_journal'
+                  and tables.get(table) == 'table' and table.lower() not in used,
+                  'expected distinct ordinary main tables')
+            used.add(table.lower())
+            actual = {r[1] for r in query('PRAGMA main.table_xinfo(' + _quote(table) + ')') if r[6] == 0}
+            check(all(_name(c) and c in actual for c in cols) and len(set(cols)) == len(cols),
+                  'invalid projection columns')
+
+        verify_fields(rv['table'], [rv['keyColumn'], rv['column']])
+        rev_where = ' WHERE ' + _quote(rv['keyColumn']) + ' COLLATE BINARY = ?'
+        rev_table = 'main.' + _quote(rv['table'])
+        rev_read = 'SELECT ' + _quote(rv['keyColumn']) + ',' + _quote(rv['column']) + ' FROM ' + rev_table + rev_where + ' LIMIT 2'
+        rev_write = 'UPDATE OR ABORT ' + rev_table + ' SET ' + _quote(rv['column']) + '=?' + rev_where
+        mappings = []
+        for field, c in collections.items():
+            check(_exact(c, ('table', 'scopeColumn', 'scopeValue', 'keyColumn', 'fields', 'writable'))
+                  and all(_name(c[k]) for k in ('table', 'scopeColumn', 'keyColumn'))
+                  and _key(c['scopeValue']) and type(c['fields']) is list
+                  and 1 <= len(c['fields']) <= MAX_FIELDS
+                  and all(_name(f) for f in c['fields']) and c['keyColumn'] in c['fields']
+                  and type(c['writable']) is list and all(_name(f) for f in c['writable'])
+                  and len(set(c['writable'])) == len(c['writable'])
+                  and all(f != c['keyColumn'] and f in c['fields'] for f in c['writable']),
+                  'invalid scoped collection mapping')
+            m = {**c, 'field': field, 'fields': list(c['fields']), 'writable': list(c['writable'])}
+            verify_fields(m['table'], [m['scopeColumn'], *m['fields']])
+            table = 'main.' + _quote(m['table'])
+            where = ' WHERE ' + _quote(m['scopeColumn']) + ' COLLATE BINARY = ?'
+            m['read'] = ('SELECT ' + ','.join(map(_quote, m['fields'])) + ',' + _quote(m['scopeColumn'])
+                         + ' FROM ' + table + where + ' ORDER BY ' + _quote(m['keyColumn'])
+                         + ' COLLATE BINARY LIMIT ' + str(MAX_ROWS + 1))
+            m['write'] = ('UPDATE OR ABORT ' + table + ' SET ' + ','.join(_quote(f) + '=?' for f in m['writable'])
+                          + where + ' AND ' + _quote(m['keyColumn']) + ' COLLATE BINARY = ?') if m['writable'] else None
+            mappings.append(m)
+
+        def read_state(_db):
+            rev = query(rev_read, (rv['key'],))
+            check(len(rev) == 1 and _same(rev[0][0], rv['key']) and num(rev[0][1]), 'invalid revision row')
+            state = {'revision': rev[0][1]}
+            count = 0
+            for m in mappings:
+                rows = query(m['read'], (m['scopeValue'],))
+                count += len(rows)
+                check(count <= MAX_ROWS, 'projection row limit exceeded')
+                keys, projected = set(), []
+                for row in rows:
+                    data = dict(zip(m['fields'], row[:-1]))
+                    key = data[m['keyColumn']]
+                    check(_same(row[-1], m['scopeValue']) and _key(key)
+                          and all(_scalar(v) for v in data.values()), 'invalid projected row')
+                    k = raw(key)
+                    check(k not in keys, 'duplicate collection key')
+                    keys.add(k)
+                    projected.append(data)
+                state[m['field']] = projected
+            return state
+
+        def write_state(_db, next, prior):
+            check(_exact(next, ['revision', *(m['field'] for m in mappings)]) and num(next['revision']),
+                  'invalid projection state shape')
+            pending = []
+            for m in mappings:
+                a, b = prior[m['field']], next[m['field']]
+                check(type(b) is list and len(a) == len(b), 'collection membership changed')
+                for old, row in zip(a, b):
+                    check(_exact(row, m['fields']) and all(_scalar(v) for v in row.values())
+                          and _same(row[m['keyColumn']], old[m['keyColumn']])
+                          and all(f in m['writable'] or _same(row[f], old[f]) for f in m['fields']),
+                          'collection key or read-only field changed')
+                    if any(not _same(row[f], old[f]) for f in m['writable']):
+                        pending.append((m, row))
+            before = db.total_changes
+            for m, row in pending:
+                update(m['write'], [*(row[f] for f in m['writable']), m['scopeValue'], row[m['keyColumn']]])
+            update(rev_write, (next['revision'], rv['key']))
+            check(db.total_changes - before == len(pending) + 1, 'unexpected projection side-effect rows')
+
+        descriptor = dict(resource=resource, revision=rv, collections=[
+            {**{k: m[k] for k in ('field', 'table', 'scopeColumn', 'scopeValue', 'keyColumn')},
+             'fields': sorted(m['fields']), 'writable': sorted(m['writable'])}
+            for m in mappings])
+        self._fingerprint = hashlib.sha256(raw(descriptor)).hexdigest()
+        super().__init__(db, resource=resource, read_state=read_state, write_state=write_state)
+
+    def _binding(self):
+        return {'schema': 'janus.sqlite-table-projection/1', 'fingerprint': self._fingerprint}
+
+    def _verify(self, pair):
+        check(type(pair) is dict and pair.get('resource') == self.resource, 'projection resource mismatch')
+        if pair.get('journal') is None:
+            check('journal' in pair and 'meta' not in pair, 'invalid projection enrollment')
+        else:
+            check(type(pair['journal']) is str and type(pair.get('meta')) is dict
+                  and json.loads(pair['journal']).get('tableProjection') == self._binding()
+                  and pair['meta'].get('tableProjection') == self._binding(), 'projection mapping identity mismatch')
+        return pair
+
+    def read(self):
+        return {**self._verify(super().read()), 'mappingFingerprint': self._fingerprint}
+
+    def commit(self, prior, next):
+        check(type(prior) is dict and prior.get('mappingFingerprint') == self._fingerprint,
+              'projection mapping identity mismatch')
+        self._verify(prior)
+        check(type(next) is dict and type(next.get('meta')) is dict
+              and ('tableProjection' not in next['meta'] or next['meta']['tableProjection'] == self._binding()),
+              'projection mapping identity mismatch')
+        return super().commit(prior, {**next, 'meta': {**next['meta'], 'tableProjection': self._binding()}})
+
+
+class AsyncSQLiteTableProjectionStore(SQLiteTableProjectionStore):
+    """Awaitable wrapper; sqlite3 calls still block on the caller's thread."""
+    async def read(self):
+        return super().read()
+
+    async def commit(self, prior, next):
+        return super().commit(prior, next)

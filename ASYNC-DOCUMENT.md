@@ -386,3 +386,11 @@ Run node qa/sqlite-table-projection.mjs on Node 24+. Actual tests compare a ware
 The explicit resource label names one journal row. At enrollment, the helper atomically stores a versioned SHA-256 fingerprint of the complete declarative mapping in that row's metadata. Reuse the same resource label and mapping to reopen or recover. A different revision key, table, typed scope value, projected or writable columns, or collection execution order cannot reopen or newly enroll over that journal, even if both projections have identical current values. Equivalent field/writable declaration order is normalized. The fingerprint detects accidental mapping substitution; it is not authentication, a database identity proof, or protection against an application deliberately rewriting its own journal. Existing unbound callback-adapter journals are not automatically migrated; use their original adapter or a separate deliberate application migration. Do not ignore a mapping identity refusal or recreate its journal.
 
 Each snapshot also carries a read-only mapping fingerprint, including before enrollment. Pass the complete original snapshot back unchanged as the prior value. A snapshot from another mapping cannot be used for a direct commit even when no journal exists yet.
+
+The same declarative fixed-membership mapping is available in the
+[Python SQLite SDK](CLIENTS.md#declarative-normalized-table-projection-python-sqlite).
+Use matching resource and configuration identity and portable SQLite INTEGER,
+TEXT and NULL fields when sharing a journal. SQLite REAL 12.0 can appear as
+Number 12 in Node, but Python rejects REAL even when integral. Use actual
+INTEGER storage for portability. The Python saved-decision client
+does not execute JavaScript policy code.

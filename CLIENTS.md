@@ -503,3 +503,73 @@ connections, Python review and Node adoption, Node review and Python adoption,
 both no-ACK process exits, original keyed recovery/undo, same-revision editing,
 partial mapper rollback and journal-trigger rejection, with unrelated rows
 preserved.
+
+### Declarative normalized table projection (Python SQLite)
+
+For a fixed-membership resource whose existing rows need only selected field
+updates, use the same declaration as JavaScript instead of writing mapping
+callbacks:
+
+```python
+from swirlcreative_janus_source.janus_sqlite_table_projection import (
+    SQLiteTableProjectionStore, AsyncSQLiteTableProjectionStore,
+)
+
+storage = AsyncSQLiteTableProjectionStore(
+    db, resource="medialab-1",
+    revision={"table": "labs", "keyColumn": "id", "key": 1, "column": "rev"},
+    collections={
+        "requests": {
+            "table": "requests", "scopeColumn": "lab", "scopeValue": 1,
+            "keyColumn": "id",
+            "fields": ["id", "minutes", "priority", "assigned", "label"],
+            "writable": ["assigned"],
+        },
+        "staff": {
+            "table": "staff", "scopeColumn": "lab", "scopeValue": 1,
+            "keyColumn": "id", "fields": ["id", "capacity"], "writable": [],
+        },
+    },
+)
+```
+
+The application's idle sqlite3 connection and existing
+`main.janus_projection_journal(resource,body)` remain caller-owned. The
+declarative helper checks ordinary distinct main tables and named writable
+columns, reads a deterministically key-sorted snapshot, and issues updates
+only to changed eligible fields and the exact revision row. Row membership,
+keys, ordering and read-only fields cannot change through the mapper. Every
+changed row and the revision must update exactly once; extra trigger or
+cascade changes are rejected and rolled back with the journal. The same
+resource, typed keys and declaration bind to the same fingerprint as Node's
+`sqliteTableProjectionStore`. Field and writable column order is immaterial;
+collection order remains part of that identity. Keep the returned opaque
+snapshot fields unchanged. An unbound or differently bound journal cannot be
+silently enrolled or reopened with this helper.
+
+Use TEXT, NULL and actual SQLite INTEGER values in the portable safe-integer
+range, excluding Python bool, REAL and BLOB values. Key/scope values are safe
+integers or nonempty NUL-free text. The Python helper rejects REAL storage
+even if its numeric value is an integer. Node DatabaseSync represents an
+integral REAL such as 12.0 as the JavaScript Number 12; the existing Node
+helper can accept that value and SQLite REAL affinity can store the next
+integer update as REAL again. Use actual INTEGER storage to share the
+mapping with Python. The existing Node behavior is unchanged. At most eight collections, 32 projected fields per
+collection and 10,000 rows total; existing journal and state size limits also
+apply. Include all behavior-relevant fields. This is a trusted fixed-row
+mapping, not schema discovery, arbitrary table writes, an authorization
+layer or a database migration. For more flexible application mappings use
+the callback projection store. The awaitable wrapper still executes blocking
+SQLite I/O on its calling thread.
+
+Use the synchronous class with the existing document provider, or the
+awaitable class with the existing async provider or the
+[Python saved-decision consumer](CROSS-JSON-DECISIONS.md#awaitable-python-decision-consumers).
+The application must retain the original owner and exact decision request key.
+Python can adopt and reverse saved eligible Node Compose choices; it does
+not evaluate or replay the original JS policy through this adapter.
+
+Run `python3 -BS qa/sqlite-table-projection-cross.py` for a real normalized
+SQLite cross-runtime fixture with independent process exits after commit,
+nonwinner selection, original-key recovery and reversal, stale state,
+trigger rollback and unrelated resource isolation.
