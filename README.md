@@ -87,6 +87,12 @@ python3 -B qa/python-source-package.py --python /path/to/python3.13
 
 The test builds using the invoking interpreter and installs into a fresh environment for the given target; no registry or package index is contacted.
 
+## Compare inside existing application state
+
+The JavaScript Compose subpath now exposes process-lifetime `memorySession(initial)`, application-owned `sqliteDocumentSession(db,options)`, and `documentSession(storage,options)` for cooperating isolated reads and atomic state/receipt replacement. The existing regular-file session and relational SQLite Compose profile remain available. All JSON document sessions use the same exact policy engine and explicit review, approval, recovery and reversal.
+
+Try the [repair queue application](examples/repair-queue) and [four-provider qualification](qa/compose-document-backends.mjs). Memory sessions do not survive process exit. Custom storage must supply its own concurrency and durability semantics.
+
 ## Source and releases
 
 This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. To compile the C11-compatible client yourself, see [Building the native client](BRIDGE.md). The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.

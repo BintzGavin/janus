@@ -7,7 +7,8 @@ export function sqliteDocumentStore(db,{table,id}={}){
   check(typeof id==='string'&&id.length>=1&&id.length<=128&&id.isWellFormed()&&!id.includes('\0'),'invalid document ID')
   const q='"'+table+'"'
   const select=db.prepare('SELECT body FROM '+q+' WHERE id COLLATE BINARY = ? LIMIT 2')
-  const update=db.prepare('UPDATE '+q+' SET body = ? WHERE id COLLATE BINARY = ? AND body COLLATE BINARY = ?')
+  const update=db.prepare('UPDATE OR ABORT '+q+' SET body = ? WHERE id COLLATE BINARY = ? AND body COLLATE BINARY = ?')
+  const total=db.prepare('SELECT CAST(total_changes() AS TEXT) AS n')
   const idle=()=>check(db.isTransaction===false,'use an idle application SQLite connection')
   function text(){
     const rows=select.all(id)
@@ -30,8 +31,12 @@ export function sqliteDocumentStore(db,{table,id}={}){
     db.exec('BEGIN IMMEDIATE')
     try{
       if(text()!==base.text){db.exec('ROLLBACK');return false}
+      const before=BigInt(total.all()[0].n)
       check([1,1n].includes(update.run(body,id,base.text).changes),'document update did not affect exactly one row')
       check(text()===body,'document write changed unexpectedly')
+      // Include ordinary trigger and foreign-key mutations, not just the
+      // direct UPDATE rowcount. Keep the exact row and receipt atomic.
+      check(BigInt(total.all()[0].n)-before===1n,'document update changed other SQLite rows')
       db.exec('COMMIT')
       return true
     }catch(e){

@@ -102,6 +102,27 @@ def main():
     assert calls==[1]and s.history()==history and s.state()['notes']=='changed another time'
    a.execute('BEGIN')
    fail(store.read,'idle');assert a.in_transaction;a.execute('ROLLBACK')
+   # A genuine application SQL trigger must not silently publish a second row.
+   a.execute("CREATE TRIGGER side_effect AFTER UPDATE OF body ON documents WHEN NEW.id='drift' BEGIN UPDATE orders SET status='changed' WHERE id=1; END")
+   before=text(a,'drift');prior=store.read()
+   fail(lambda:store.commit(prior,dict(state={**prior['state'],'stock':2},meta=prior['meta'])),'changed other SQLite rows')
+   with bind(a,'drift')as s:fail(lambda:s.review([dict(units=1)],'ship'),'changed other SQLite rows')
+   node(file,'drift','review',[dict(units=1)],'ship','max',exit=1)
+   assert text(a,'drift')==before and a.execute('SELECT * FROM orders').fetchall()==[(1,'pending')] and not a.in_transaction
+   # Explicit OR ABORT must override an ordinary table's default REPLACE
+   # policy; its auxiliary deletes are excluded from total_changes().
+   a.execute('CREATE TABLE collision(id TEXT PRIMARY KEY,body TEXT UNIQUE ON CONFLICT REPLACE)')
+   with a:a.execute('INSERT INTO collision VALUES(?,?)',('a',json.dumps(dict(revision=0,stock=10,notes='café 😀'))))
+   with bind_sqlite_document(a,app,table='collision',id='a',contract='inventory/1',create=True)as s:
+    original=a.execute("SELECT body FROM collision WHERE id='a'").fetchone()[0]
+    target=json.loads(original);target['revision']+=1;target['_janus']['serial']+=1
+    other=json.dumps(target,ensure_ascii=False,allow_nan=False,separators=(',',':'))
+    with a:a.execute('INSERT INTO collision VALUES(?,?)',('b',other))
+    try:s.update(lambda state:state.update(revision=state['revision']+1))
+    except sqlite3.IntegrityError:pass
+    else:raise AssertionError('unexpected REPLACE deletion')
+    assert a.execute('SELECT id,body FROM collision ORDER BY id').fetchall()==[('a',original),('b',other)]
+    assert not a.in_transaction
    print('Native Node ↔ Python bidirectional review/adopt/recovery/undo, real lost reply child, shared Unicode state, independent rows, two-connection CAS and enrollment/transaction controls PASS')
 if __name__=='__main__':
  if len(sys.argv)>1 and sys.argv[1]=='child':

@@ -107,5 +107,22 @@ try{
  assert.equal(read(a),before)
  assert.deepEqual(a.prepare('SELECT * FROM orders ORDER BY id').all(),untouched[1])
  assert.equal(a.isTransaction,false)
+ a.exec("DROP TRIGGER rewritten; CREATE TRIGGER side_effect AFTER UPDATE OF body ON documents WHEN NEW.id='warehouse-A' BEGIN UPDATE orders SET status='changed' WHERE id=1; END")
+ const effect=storage.read()
+ assert.throws(()=>storage.commit(effect,{state:{...effect.state,stock:7},meta:effect.meta}),/changed other SQLite rows/)
+ assert.equal(read(a),before);assert.deepEqual(others()[1],untouched[1]);assert.equal(a.isTransaction,false)
+ s=await bindSqliteDocument(a,app,opts)
+ assert.throws(()=>s.review([{units:1}],'ship','max'),/changed other SQLite rows/)
+ assert.equal(read(a),before);assert.deepEqual(others()[1],untouched[1]);s.close()
+ // SQLite total_changes omits auxiliary REPLACE deletes. Override the table's
+ // default conflict action so a body collision cannot delete another row.
+ a.exec('CREATE TABLE collision(id TEXT PRIMARY KEY,body TEXT UNIQUE ON CONFLICT REPLACE)')
+ const ci=a.prepare('INSERT INTO collision VALUES(?,?)'),get=a.prepare('SELECT body FROM collision WHERE id=?')
+ ci.run('a',body());s=await bindSqliteDocument(a,app,{table:'collision',id:'a',contract:'inventory/1',create:true})
+ const original=get.get('a').body,target=JSON.parse(original)
+ target.revision++;target._janus.serial++
+ const otherBody=JSON.stringify(target);ci.run('b',otherBody)
+ assert.throws(()=>s.update(d=>{d.revision++}),/UNIQUE constraint failed/)
+ assert.equal(get.get('a').body,original);assert.equal(get.get('b').body,otherBody);assert.equal(a.isTransaction,false);s.close()
  console.log('Existing real SQLite document row: independent owner, unchanged other rows, exact adopt/reopen/recover/reverse, real child exit after commit, same-revision CAS conflict, once-only failure, caller transaction isolation, trigger rollback PASS')
 }finally{a.close();b.close();rmSync(dir,{recursive:true,force:true})}

@@ -213,6 +213,8 @@ Use the same clock name, eligibility gate and contract as the Node owner. On a n
 
 The actual cross-runtime test `python3 -BS qa/sqlite-document-cross.py` enrolls both ways, creates in Python and adopts in Node, creates in Node and adopts in Python, recovers and reverses from the other runtime, retains Unicode state, and recovers after separate Node and Python processes commit and exit without returning a reply. It also verifies a competing same-revision edit, transaction ownership and row isolation. This is native local interoperability: not a generic snapshot of arbitrary Python/Node process memory.
 
+The local SQLite document adapter rejects ordinary SQL trigger or foreign-key changes to additional rows in the same transaction, even when the target JSON body is correct. Both native implementations use an explicit abort-on-conflict UPDATE and compare the connection's total-change counter before and after that single-row update. This prevents the table's default REPLACE policy from deleting a conflicting row, and rolls back ordinary extra trigger or foreign-key mutations. Use trusted ordinary SQLite tables rather than virtual tables or schemas with external side-effecting functions or callbacks; the adapter cannot undo effects outside the SQLite transaction.
+
 ## Bind an existing local JSON file from Python or Node
 
 For applications that already store a small document on disk, Python and Node can use the same independent file, without wrapping it in a service or importing it into a database. Like the SQLite row binding, the application supplies its own view, quote, apply and undo callbacks.

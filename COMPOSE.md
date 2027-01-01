@@ -2,6 +2,36 @@
 
 By default, Compose runs the current draft, each policy alone and both orders of every pair. You can also define the exact ordered policy sequences to compare. You can inspect the exact proposed result and save one choice. Approval applies that saved result without running the policies again. Each review keeps its input, source, scores and outcome digests. Only explicit approval changes the business draft.
 
+## Choose the application's state boundary
+
+The JavaScript Compose SDK also supports process-lifetime state and an application-owned document transaction. Reuse the same JSON plan, archived policy sources, explicit adoption and keyed recovery with any of these cooperating local state owners:
+
+| API | State and receipts |
+|---|---|
+| `memorySession(initial)` | A private in-process copy. No persistence or restart recovery. |
+| `await session(file,{create:true})` | One dedicated regular JSON file. |
+| `sqliteDocumentSession(db,{table,id,create:true})` | One existing application-owned SQLite JSON row, accessed through the caller's idle connection. |
+| `documentSession(storage,{create:true})` | Application-supplied isolated read and synchronous atomic compare-and-swap of the combined document and its metadata. |
+
+```js
+import {memorySession, sqliteDocumentSession} from '@swirlcreative/janus/compose';
+
+const s = memorySession({revision:0, stock:10});
+const review = await s.compare('/absolute/path/plan.json');
+console.log(review.quotes);
+// Explicitly choose an eligible index from this saved review:
+const chosenIndex = 1; // replace with a reviewed, eligible index
+const applied = s.approve(review.id, chosenIndex, 'my-approval');
+console.log(s.recover(review.id, 'adopt', 'my-approval'));
+s.close();
+```
+
+An initial memory object is copied; read the adopted result via `s.state()`. The memory owner exists for that session only. For the SQLite document, initialize a unique text ID and JSON text body in the application. Enroll once; keep `s.owner` and reopen with the original owner instead of create. This is distinct from the Python relational SQLite Compose profile below.
+
+A custom storage adapter supplies `read()` returning a detached `{state,meta,...identity}` pair and `commit(previous,next)` returning true only if it atomically replaces that exact previous pair with next. The app owns concurrency, persistence and retry semantics; the SDK neither implements nor certifies arbitrary storage. Never return a Promise or publish the state separately from receipts. Use the original owner on reconnect. The reserved `_janus` metadata must not be included inside business state. Use `s.update(draft=>{...; draft.revision++})` for a cooperating application edit; it invalidates decisions tied to the prior state.
+
+[Run the repair queue example](examples/repair-queue) and [qualification](qa/compose-document-backends.mjs). Both the sample and previous file-based starter use exactly the same JSON evaluation engine and evidence pins. On one 64-route repair-scheduling workload, a fresh in-memory review took 19.8 ms median, vs 25.7 ms with a JSON file and 20.4 ms for a SQLite document row. Different durability semantics matter; these timings do not claim a general performance advantage.
+
 ## First use
 
 For a source checkout, first set `J` to the absolute path to `sdk/janus` from the clone root and create a scratch directory. For an installed release kit, set `J` to the absolute path to `local/current/janus`. All examples below use that launcher. Each creates a **new** folder with editable source files, a local application, its project descriptor and a first review. No network or external action is involved.

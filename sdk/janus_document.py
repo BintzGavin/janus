@@ -71,7 +71,7 @@ class SQLiteDocumentStore:
         id.encode('utf-8')
         self.db,self.id=db,id
         self.select=f'SELECT body FROM "{table}" WHERE id COLLATE BINARY = ? LIMIT 2'
-        self.update=f'UPDATE "{table}" SET body = ? WHERE id COLLATE BINARY = ? AND body COLLATE BINARY = ?'
+        self.update=f'UPDATE OR ABORT "{table}" SET body = ? WHERE id COLLATE BINARY = ? AND body COLLATE BINARY = ?'
     def idle(self):check(not self.db.in_transaction,'use an idle application SQLite connection')
     def text(self):
         rows=self.db.execute(self.select,(self.id,)).fetchall()
@@ -90,8 +90,11 @@ class SQLiteDocumentStore:
         try:
             if self.text()!=base['text']:
                 self.db.execute('ROLLBACK');return False
+            before=self.db.total_changes
             check(self.db.execute(self.update,(body,self.id,base['text'])).rowcount==1,'document update did not affect exactly one row')
             check(self.text()==body,'document write changed unexpectedly')
+            # SQLite counts ordinary trigger and foreign-key writes in total_changes.
+            check(self.db.total_changes-before==1,'document update changed other SQLite rows')
             self.db.execute('COMMIT');return True
         except BaseException:
             if self.db.in_transaction:self.db.execute('ROLLBACK')

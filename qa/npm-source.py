@@ -9,6 +9,7 @@ JS=r"""
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {bindJson,bindSqliteDocument,memoryProvider,client,version} from '@swirlcreative/janus';
+import {memorySession,sqliteDocumentSession} from '@swirlcreative/janus/compose';
 const [target,work]=process.argv.slice(2);
 const check=(x,m)=>{if(!x)throw Error(m)};
 check(version==='0.2.0-rc.14','version');
@@ -45,6 +46,21 @@ const db=new DatabaseSync(work+'/application.db');
 db.exec("CREATE TABLE documents(id TEXT PRIMARY KEY,body TEXT NOT NULL)");
 db.prepare("INSERT INTO documents VALUES(?,?)").run('stock',JSON.stringify(initial));
 const q=exercise(await bindSqliteDocument(db,app,{table:'documents',id:'stock',contract:'inventory/1',create:true}));
+// Use the installed Compose subpath on process memory and an existing SQLite row.
+fs.writeFileSync(work+'/reduce.mjs','export default s=>s.stock-3');
+fs.writeFileSync(work+'/score.mjs','export default s=>({remaining:s.stock})');
+fs.writeFileSync(work+'/plan.json',JSON.stringify({schema:'compose.json/1',write:'stock',score:'score.mjs',metric:'remaining',order:'min',policies:{reduce:'reduce.mjs'}}));
+db.prepare('INSERT INTO documents VALUES(?,?)').run('compose',JSON.stringify(initial));
+const composePins=[];
+for(const s of [memorySession(initial),sqliteDocumentSession(db,{table:'documents',id:'compose',create:true})]){
+ const h=await s.compare(work+'/plan.json');composePins.push(h.pin);
+ check(s.state().stock===10&&h.winner===1,'compose review');
+ const a=s.approve(h.id,1,'compose-adopt');
+ check(a.state.stock===7&&s.recover(h.id,'adopt','compose-adopt').id===a.id,'compose recovery');
+ check(s.undo(h.id,'compose-undo','compose-adopt').state.stock===10,'compose reversal');
+ s.close();
+}
+check(composePins[0]===composePins[1],'storage independent evidence');
 db.close();
 console.log(JSON.stringify({rid:r.id,owner:c.owner,before,receipt,m,j,q}));
 """
@@ -90,5 +106,5 @@ with janus.client(target) as c:
         assert receipt==applied
         undone=json.loads(call([cli,'compose','undo',descriptor,rid,'install-undo','install-adopt'],consumer,env))
         assert undone['parent']==receipt['id']
-    print('Offline npm source package:',manifest['filename'],manifest['entryCount'],'entries',manifest['size'],'bytes; installed CLI, ESM import, both Compose profiles, registered Node/Python recovery and three direct providers PASS')
+    print('Offline npm source package:',manifest['filename'],manifest['entryCount'],'entries',manifest['size'],'bytes; installed CLI, ESM import, both Compose profiles, registered Node/Python recovery, three direct providers and installed memory/SQLite Compose PASS')
 if __name__=='__main__':main()

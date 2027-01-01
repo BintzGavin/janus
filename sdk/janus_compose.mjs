@@ -1,11 +1,33 @@
 import {source,evaluate,need,digest,extendSpec} from './compose_engine.mjs'
 import {frontier} from './compose_frontier.mjs'
-export async function session(file,{owner,create=false,backend='janus'}={}){
-  need(create?!owner:!!owner,'supply the original owner')
+import {bind,bindMemory,bindDocument} from './compose_document.mjs'
+import {sqliteDocumentStore} from './janus_sqlite_document.mjs'
+function validate({owner,create,backend}){
+  need(typeof create==='boolean'&&(create?!owner:typeof owner==='string'&&owner),'supply the original owner')
   need(backend==='janus','unknown controller')
-  const provider=await import('./compose_document.mjs')
-  const c=await provider.bind(file,create)
+}
+function verified(c,{owner,create}){
   if(!create&&owner!==c.owner){c.close();throw Error('different owner')}
+  return controller(c)
+}
+export async function session(file,{owner,create=false,backend='janus'}={}){
+  const options={owner,create,backend};validate(options)
+  return verified(await bind(file,create),options)
+}
+// Process-lifetime session; caller's initial object is copied by memoryProvider.
+export function memorySession(initial){
+  return controller(bindMemory(initial))
+}
+// The application supplies a trusted isolated read and synchronous atomic CAS.
+export function documentSession(storage,{owner,create=false,backend='janus'}={}){
+  const options={owner,create,backend};validate(options)
+  return verified(bindDocument(storage,create),options)
+}
+// A single application-owned JSON row, retaining the caller's idle connection.
+export function sqliteDocumentSession(db,{table,id,...options}={}){
+  return documentSession(sqliteDocumentStore(db,{table,id}),options)
+}
+function controller(c){
   function recover(id,action,key){
     const h=c.inspect(id)
     need(['adopt','undo'].includes(action)&&h.owner===c.owner&&h.id===id&&key&&h.requests?.[action]===key&&h[action],'no matching confirmed receipt')
@@ -13,7 +35,7 @@ export async function session(file,{owner,create=false,backend='janus'}={}){
     return h[action]
   }
   return Object.freeze({
-    owner:c.owner,state:c.state,history:c.history,close:c.close,recover,
+    owner:c.owner,state:c.state,history:c.history,close:c.close,recover,update:c.update,
     async compare(plan,{reuse=true}={}){
       const spec=source(plan,c.state())
       const last=reuse&&c.history().at(-1)
