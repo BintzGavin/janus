@@ -48,9 +48,11 @@ fn encoded_string(s:str)->result<str>{
  let d:json_doc=jdoc_new(3,s)?;
  return jdoc_serialize(d,0);
 }
-fn request(c:Client,op:str,args:str)->result<str>{
- return call(c.launcher,c.target,c.owner,concat(concat(concat("{\"op\":",encoded_string(op)?),",\"args\":["),concat(args,"]}")));
+// Transport-independent typed wire helpers used by both native frontends.
+pub fn protocol_wire(op:str,args:str)->result<str>{
+ return ok<str>(concat(concat(concat("{\"op\":",encoded_string(op)?),",\"args\":["),concat(args,"]}")));
 }
+fn request(c:Client,op:str,args:str)->result<str>{return call(c.launcher,c.target,c.owner,protocol_wire(op,args)?);}
 fn str_field(d:json_doc,root:i64,key:str)->result<str>{
  let n:i64=jdoc_get(d,root,key)?;
  if jdoc_kind(d,n)?!=3{return err<str>("expected JSON string field");}
@@ -118,41 +120,47 @@ fn decode_receipt(text:str)->result<Receipt>{
  return ok<Receipt>(Receipt(id,key,base,parent,jdoc_serialize(d,state)?,jdoc_serialize(d,input)?,jdoc_serialize(d,quote)?,text));
 }
 
-pub fn state(c:Client)->result<str>{return request(c,"state","");}
-pub fn history(c:Client)->result<str>{return request(c,"history","");}
 fn requested_review(raw:result<Review>,id:str,index:i64,operation:str)->result<Review>{
  if !is_ok(raw){return raw;}
  let r:Review=value(raw);
  if !eq(r.id,id)||(eq(operation,"approve")&&(r.selected!=index||!(eq(r.status,"adopted")||eq(r.status,"reversed"))))||(eq(operation,"undo")&&!eq(r.status,"reversed")){return err<Review>("unconfirmed mismatched decision response; inspect or recover on original owner");}
  return raw;
 }
-pub fn inspect(c:Client,id:str)->result<Review>{return requested_review(checked_review(request(c,"inspect",encoded_string(id)?)),id,-1,"inspect");}
-pub fn resume(c:Client)->result<Review>{return checked_review(request(c,"resume",""));}
-pub fn review(c:Client,choices_json:str,metric:str,order:str)->result<Review>{
- if !(eq(order,"min")||eq(order,"max"))||len(metric)==0{return err<Review>("invalid metric or order");}
+pub fn protocol_inspect_args(id:str)->result<str>{return encoded_string(id);}
+pub fn protocol_inspect_response(raw:result<str>,id:str)->result<Review>{return requested_review(checked_review(raw),id,-1,"inspect");}
+pub fn protocol_resume_response(raw:result<str>)->result<Review>{return checked_review(raw);}
+pub fn protocol_review_args(choices_json:str,metric:str,order:str)->result<str>{
+ if !(eq(order,"min")||eq(order,"max"))||len(metric)==0{return err<str>("invalid metric or order");}
  let d:json_doc=jdoc_parse(choices_json)?;
- if jdoc_kind(d,0)?!=4{return err<Review>("expected JSON alternatives array");}
+ if jdoc_kind(d,0)?!=4{return err<str>("expected JSON alternatives array");}
  let args:str=concat(concat(concat(jdoc_serialize(d,0)?,","),encoded_string(metric)?),concat(",",encoded_string(order)?));
- let raw:result<Review>=checked_review(request(c,"review",args));
+ return ok<str>(args);
+}
+pub fn protocol_review_response(raw_text:result<str>,metric:str,order:str)->result<Review>{
+ let raw:result<Review>=checked_review(raw_text);
  if !is_ok(raw){return raw;}
  let r:Review=value(raw);
  if !eq(r.metric,metric)||!eq(r.order,order)||!eq(r.status,"prepared"){return err<Review>("unconfirmed mismatched review response; inspect original owner");}
  return raw;
-}
-pub fn approve(c:Client,id:str,index:i64,key:str)->result<Review>{
- if len(id)==0||index<0||index>9007199254740991||len(key)==0{return err<Review>("invalid review, index or approval key");}
+ }
+pub fn protocol_approve_args(id:str,index:i64,key:str)->result<str>{
+ if len(id)==0||index<0||index>9007199254740991||len(key)==0{return err<str>("invalid review, index or approval key");}
  let args:str=concat(concat(concat(encoded_string(id)?,","),i64_text(index)),concat(",",encoded_string(key)?));
- return requested_review(checked_mutation(request(c,"approveKeyed",args)),id,index,"approve");
+ return ok<str>(args);
 }
-pub fn undo(c:Client,id:str,key:str,parent:str)->result<Review>{
- if len(id)==0||len(key)==0||len(parent)==0{return err<Review>("missing review or reversal keys");}
+pub fn protocol_approve_response(raw:result<str>,id:str,index:i64)->result<Review>{return requested_review(checked_mutation(raw),id,index,"approve");}
+pub fn protocol_undo_args(id:str,key:str,parent:str)->result<str>{
+ if len(id)==0||len(key)==0||len(parent)==0{return err<str>("missing review or reversal keys");}
  let args:str=concat(concat(concat(encoded_string(id)?,","),encoded_string(key)?),concat(",",encoded_string(parent)?));
- return requested_review(checked_mutation(request(c,"undoKeyed",args)),id,-1,"undo");
+ return ok<str>(args);
 }
-pub fn recover(c:Client,id:str,action:str,key:str)->result<Receipt>{
- if len(id)==0||len(key)==0||!(eq(action,"adopt")||eq(action,"undo")){return err<Receipt>("invalid receipt lookup");}
+pub fn protocol_undo_response(raw:result<str>,id:str)->result<Review>{return requested_review(checked_mutation(raw),id,-1,"undo");}
+pub fn protocol_recover_args(id:str,action:str,key:str)->result<str>{
+ if len(id)==0||len(key)==0||!(eq(action,"adopt")||eq(action,"undo")){return err<str>("invalid receipt lookup");}
  let args:str=concat(concat(concat(encoded_string(id)?,","),encoded_string(action)?),concat(",",encoded_string(key)?));
- let raw:result<str>=request(c,"recover",args);
+ return ok<str>(args);
+}
+pub fn protocol_recover_response(raw:result<str>,id:str,action:str)->result<Receipt>{
  if !is_ok(raw){return err<Receipt>(error(raw));}
  let decoded:result<Receipt>=decode_receipt(value(raw));
  if !is_ok(decoded){return err<Receipt>("unconfirmed malformed receipt; inspect original owner");}
@@ -162,7 +170,15 @@ pub fn recover(c:Client,id:str,action:str,key:str)->result<Receipt>{
  var prefix:str="ha";if eq(action,"undo"){prefix="hu";}
  if !eq(receipt.key,concat(prefix,slice(id,0,30))){return err<Receipt>("unconfirmed receipt identity mismatch; inspect original owner");}
  return decoded;
-}
+ }
+pub fn state(c:Client)->result<str>{return request(c,"state","");}
+pub fn history(c:Client)->result<str>{return request(c,"history","");}
+pub fn inspect(c:Client,id:str)->result<Review>{return protocol_inspect_response(request(c,"inspect",protocol_inspect_args(id)?),id);}
+pub fn resume(c:Client)->result<Review>{return protocol_resume_response(request(c,"resume",""));}
+pub fn review(c:Client,choices_json:str,metric:str,order:str)->result<Review>{return protocol_review_response(request(c,"review",protocol_review_args(choices_json,metric,order)?),metric,order);}
+pub fn approve(c:Client,id:str,index:i64,key:str)->result<Review>{return protocol_approve_response(request(c,"approveKeyed",protocol_approve_args(id,index,key)?),id,index);}
+pub fn undo(c:Client,id:str,key:str,parent:str)->result<Review>{return protocol_undo_response(request(c,"undoKeyed",protocol_undo_args(id,key,parent)?),id);}
+pub fn recover(c:Client,id:str,action:str,key:str)->result<Receipt>{return protocol_recover_response(request(c,"recover",protocol_recover_args(id,action,key)?),id,action);}
 pub fn quote_value(r:Review,index:i64,field:str)->result<i64>{
  let d:json_doc=jdoc_parse(r.raw_json)?;
  let q:i64=jdoc_at(d,jdoc_get(d,0,"quotes")?,index)?;

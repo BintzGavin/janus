@@ -1,0 +1,17 @@
+// Explicit owned stdin handle; all typed payload/receipt checks are shared
+// with the existing one-shot client. No implicit choice or retry.
+use "janus.portal" as janus;
+use "janus_resident.portal" as raw;
+pub fn open_stream()->result<stdin_reader>{return raw::open_stream();}
+pub fn close_stream(input:stdin_reader)->result<i64>{return raw::close_stream(input);}
+fn request(input:stdin_reader,op:str,args:str)->result<str>{return raw::exchange(input,janus::protocol_wire(op,args)?);}
+pub fn state(input:stdin_reader)->result<str>{return request(input,"state","");}
+pub fn history(input:stdin_reader)->result<str>{return request(input,"history","");}
+pub fn inspect(input:stdin_reader,id:str)->result<janus::Review>{return janus::protocol_inspect_response(request(input,"inspect",janus::protocol_inspect_args(id)?),id);}
+pub fn resume(input:stdin_reader)->result<janus::Review>{return janus::protocol_resume_response(request(input,"resume",""));}
+pub fn review(input:stdin_reader,choices_json:str,metric:str,order:str)->result<janus::Review>{return janus::protocol_review_response(request(input,"review",janus::protocol_review_args(choices_json,metric,order)?),metric,order);}
+pub fn approve(input:stdin_reader,id:str,index:i64,key:str)->result<janus::Review>{return janus::protocol_approve_response(request(input,"approveKeyed",janus::protocol_approve_args(id,index,key)?),id,index);}
+pub fn undo(input:stdin_reader,id:str,key:str,parent:str)->result<janus::Review>{return janus::protocol_undo_response(request(input,"undoKeyed",janus::protocol_undo_args(id,key,parent)?),id);}
+pub fn recover(input:stdin_reader,id:str,action:str,key:str)->result<janus::Receipt>{return janus::protocol_recover_response(request(input,"recover",janus::protocol_recover_args(id,action,key)?),id,action);}
+pub fn quote_value(r:janus::Review,index:i64,field:str)->result<i64>{return janus::quote_value(r,index,field);}
+pub fn quote_flag(r:janus::Review,index:i64,field:str)->result<bool>{return janus::quote_flag(r,index,field);}

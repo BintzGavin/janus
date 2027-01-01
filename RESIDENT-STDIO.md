@@ -30,3 +30,31 @@ Wheel janus-source-stream accepts only the existing stream TARGET ORIGINAL_PINNE
 `python3 -BS qa/native_resident.py --portal /absolute/portal --faults --benchmark` exercises a real registered SQLite fixture, explicit non-winning adoption, independent exact receipt/reversal recovery, unrelated-row preservation, wrong owner and malformed/oversized/unkeyed request/reply faults, bounded stalled reply, cancellation during idle and committed-but-unacknowledged mutation, and alternate native process-per-operation vs supervised resident timings. Installed smoke uses `--mode npm --package-root /absolute/node_modules/@swirlcreative/janus` or `--mode wheel --package-root /absolute/venv` with --portal and actual installed helper/launcher. Results qualify only the actual tested Linux toolchain/provider, not typed parity or generic Blood/Rust/socket/Windows support.
 
 On the qualified Linux x86-64 host with Portal RC22, three alternating pairs of this native SQLite warehouse lifecycle completed the same ten operations and verified the same outcome. The measured median elapsed time was 1,511.9 ms for ten process-per-operation launches versus 207.0 ms for one resident stream (about 7.3× on this sample). This includes process startup and is not a general latency, throughput or token-efficiency guarantee.
+
+### Typed Portal sessions
+
+Portal callers can import `sdk/janus_resident_typed.portal` (in the
+same directory as `janus.portal` and `janus_resident.portal`). The
+typed functions borrow one explicit owned `stdin_reader`; open it
+once, pass it to state, review, inspect, resume, approve, recover and
+undo, then close it on either success or failure. The requests and
+typed `janus::Review` / `janus::Receipt` checks are shared with the
+one-shot client. The quote helpers retain the same value and flag API.
+The raw resident and standalone one-shot APIs remain available.
+
+On an uncertain result, stop further writes, close or exit, and recover
+using the original owner, review identity and application-owned retry
+key. Do not resend blindly or reuse a closed reader. This does not
+provide recovery for callers that ignore errors or choose a different
+owner.
+
+The npm and pure-Python source packages include the three Portal source
+modules; the Portal compiler remains a separate installation. Blood
+continues to use its one-shot API. The example
+`examples/native-resident/typed.portal` uses a disposable warehouse,
+with an explicit non-winning approval and a verified reversal.
+
+Run the native qualification:
+```sh
+python3 -BS qa/native_typed_resident.py --portal /absolute/portal --benchmark --negative
+```

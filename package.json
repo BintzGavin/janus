@@ -43,6 +43,8 @@
     "KEYS.md",
     "NOTICE",
     "sdk/janus_resident.portal",
-    "RESIDENT-STDIO.md"
+    "RESIDENT-STDIO.md",
+    "sdk/janus.portal",
+    "sdk/janus_resident_typed.portal"
   ]
 }

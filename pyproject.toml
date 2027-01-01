@@ -23,7 +23,7 @@ package-dir = {swirlcreative_janus_source = "sdk"}
 include-package-data = false
 
 [tool.setuptools.package-data]
-swirlcreative_janus_source = ["*.mjs", "*.json", "*.d.mts", "NOTICE.md", "janus_resident.portal"]
+swirlcreative_janus_source = ["*.mjs", "*.json", "*.d.mts", "NOTICE.md", "janus_resident.portal", "janus.portal", "janus_resident_typed.portal"]
 
 [tool.setuptools.data-files]
 "share/doc/swirlcreative-janus-source" = ["RESIDENT-STDIO.md"]

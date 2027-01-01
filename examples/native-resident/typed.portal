@@ -1,0 +1,36 @@
+// Disposable stock sample. Choose an explicit, non-winning plan.
+use "../../sdk/janus.portal" as janus;
+use "../../sdk/janus_resident_typed.portal" as resident;
+record Stock {revision:i64;stock:i64;shipped:i64;}
+fn workflow(input:stdin_reader)->result<i64>{
+ let initial:Stock=json_decode<Stock>(resident::state(input)?)?;
+ if initial.stock!=12||initial.revision!=0||initial.shipped!=0{return err<i64>("wrong initial stock");}
+ let review:janus::Review=resident::review(input,"[{\"units\":3},{\"units\":7},{\"units\":13}]","fulfill","max")?;
+ if review.winner!=1||review.selected!=-1||review.quote_count!=3||resident::quote_value(review,1,"fulfill")?!=7||!resident::quote_flag(review,0,"ok")?||resident::quote_flag(review,2,"ok")?{return err<i64>("wrong comparison");}
+ let inspected:janus::Review=resident::inspect(input,review.id)?;
+ let resumed:janus::Review=resident::resume(input)?;
+ if !eq(inspected.id,review.id)||!eq(resumed.id,review.id){return err<i64>("wrong review identity");}
+ let before:Stock=json_decode<Stock>(resident::state(input)?)?;
+ if before.stock!=12||before.revision!=0{return err<i64>("review mutated stock");}
+ let adopted:janus::Review=resident::approve(input,review.id,0,"approved")?;
+ let receipt:janus::Receipt=resident::recover(input,review.id,"adopt","approved")?;
+ let after:Stock=json_decode<Stock>(receipt.state_json)?;
+ if !eq(adopted.receipt_id,receipt.id)||after.stock!=9||after.shipped!=3||after.revision!=1{return err<i64>("wrong adopted result");}
+ let undone:janus::Review=resident::undo(input,review.id,"reversed","approved")?;
+ let undo:janus::Receipt=resident::recover(input,review.id,"undo","reversed")?;
+ if !eq(undone.receipt_id,undo.id)||!eq(undo.parent,receipt.id){return err<i64>("wrong reversal link");}
+ let final:Stock=json_decode<Stock>(resident::state(input)?)?;
+ if final.stock!=12||final.shipped!=0||final.revision!=2{return err<i64>("wrong final state");}
+ eprint(format("review={} adoption={} reversal={}\n",review.id,receipt.id,undo.id));
+ return ok<i64>(0);
+}
+fn execute()->result<i64>{
+ if argc()!=3{return err<i64>("expected target and pinned owner");}
+ let input:stdin_reader=resident::open_stream()?;
+ let outcome:result<i64>=workflow(input);
+ let closed:result<i64>=resident::close_stream(input);
+ if !is_ok(outcome){return outcome;}
+ if !is_ok(closed){return err<i64>("unconfirmed close; recover original owner");}
+ return outcome;
+}
+fn main()->i64{let r:result<i64>=execute();if !is_ok(r){eprint(error(r));return 1;}return value(r);}
