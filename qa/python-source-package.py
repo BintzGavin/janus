@@ -94,10 +94,10 @@ def main():
  target=a.python.resolve(strict=True)
  with tempfile.TemporaryDirectory()as tmp:
   d=pathlib.Path(tmp);src=d/'source';src.mkdir();out=d/'dist';out.mkdir();work=d/'consumer';work.mkdir()
-  for n in ('pyproject.toml','README.md','LICENSE','NOTICE'):shutil.copyfile(ROOT/n,src/n)
+  for n in ('pyproject.toml','README.md','LICENSE','NOTICE','RESIDENT-STDIO.md'):shutil.copyfile(ROOT/n,src/n)
   (src/'sdk').mkdir()
   for p in (ROOT/'sdk').iterdir():
-   if p.is_file()and p.suffix in ('.py','.mjs','.json','.mts','.md'):
+   if p.is_file()and p.suffix in ('.py','.mjs','.json','.mts','.md','.portal'):
     shutil.copyfile(p,src/'sdk'/p.name)
   run([sys.executable,'-m','pip','wheel','--no-index','--no-deps','--no-build-isolation','--wheel-dir',out,src],d)
   wheel,=out.glob('*.whl')
@@ -106,6 +106,8 @@ def main():
    assert not any(n.startswith('janus.py')or n.endswith(('.so','.pyc','.whl','.pyz'))or 'januspipe'in n for n in names)
    assert {'swirlcreative_janus_source/janus.py','swirlcreative_janus_source/janus.mjs','swirlcreative_janus_source/compose_examples.json'}<=set(names)
    assert all(any(n.endswith('/licenses/'+file)for n in names)for file in ('LICENSE','NOTICE','sdk/NOTICE.md'))
+   assert {'swirlcreative_janus_source/janus_resident.portal','swirlcreative_janus_source/janus_resident_run.py'}<=set(names)
+   assert any(n.endswith('/share/doc/swirlcreative-janus-source/RESIDENT-STDIO.md') for n in names)
   venv=d/'venv';run([target,'-m','venv','--without-pip',venv],d)
   python=venv/'bin/python';run([sys.executable,'-m','pip','--python',python,'install','--no-index','--no-deps',wheel],d)
   script=work/'consumer.py';script.write_text(CONSUMER)

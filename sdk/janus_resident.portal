@@ -1,0 +1,41 @@
+// Raw serial stdio transport. Application retains owner, review ID and mutation keys.
+pub fn open_stream()->result<stdin_reader>{
+ let input:stdin_reader=stdin_open()?;
+ let ready:result<str>=stdin_read_line(input,64);
+ if !is_ok(ready)||!eq(value(ready),"{\"ready\":true}\n"){
+  let closed:result<i64>=stdin_close(input);
+  return err<stdin_reader>("unconfirmed Janus ready; reconnect original owner");
+ }
+ return ok<stdin_reader>(input);
+}
+pub fn exchange(input:stdin_reader,request:str)->result<str>{
+ if len(request)==0||len(request)>=1048576{return err<str>("invalid bounded request");}
+ var i:i64=0;
+ while i<len(request){if byte(request,i)==10||byte(request,i)==13{return err<str>("invalid request line");}i=i+1;}
+ arena{
+ print(request);print("\n");flush();
+ let line:result<str>=stdin_read_line(input,1048576);
+ if !is_ok(line){return err<str>("unconfirmed Janus reply; stop and recover original owner");}
+ let text:str=value(line);
+ if len(text)==0||byte(text,len(text)-1)!=10{return err<str>("unconfirmed incomplete Janus reply");}
+ let parsed:result<json_doc>=jdoc_parse(slice(text,0,len(text)-1));
+ if !is_ok(parsed){return err<str>("unconfirmed malformed Janus reply; stop and recover original owner");}
+ let d:json_doc=value(parsed);
+ let size:result<i64>=jdoc_size(d,0);
+ if !is_ok(size)||value(size)!=1{return err<str>("unconfirmed reply envelope");}
+ let e:result<i64>=jdoc_get(d,0,"error");
+ if is_ok(e){
+  let kind:result<i64>=jdoc_kind(d,value(e));
+  if !is_ok(kind)||value(kind)!=3{return err<str>("unconfirmed malformed Janus error");}
+  let message:result<str>=jdoc_text(d,value(e));
+  if !is_ok(message){return err<str>("unconfirmed malformed Janus error");}
+  return err<str>(concat("Janus error; reconcile any uncertain mutation: ",value(message)));
+ }
+ let node:result<i64>=jdoc_get(d,0,"result");
+ if !is_ok(node){return err<str>("unconfirmed missing Janus result");}
+ let raw:result<str>=jdoc_serialize(d,value(node));
+ if !is_ok(raw){return err<str>("unconfirmed malformed Janus result");}
+ return raw;
+ }
+}
+pub fn close_stream(input:stdin_reader)->result<i64>{return stdin_close(input);}

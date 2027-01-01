@@ -1,0 +1,30 @@
+use "../../sdk/janus_resident.portal" as resident;
+fn doc(s:str)->result<json_doc>{return jdoc_parse(s);}
+fn field(d:json_doc,key:str)->result<str>{return jdoc_text(d,jdoc_get(d,0,key)?);}
+fn run()->result<i64>{
+ if argc()!=3{return err<i64>("expected target and pinned owner");}
+ let input:stdin_reader=resident::open_stream()?;
+ let state:json_doc=doc(resident::exchange(input,"{\"op\":\"state\",\"args\":[]}")?)?;
+ if !eq(field(state,"stock")?,"12"){return err<i64>("wrong initial stock");}
+ let review:json_doc=doc(resident::exchange(input,"{\"op\":\"review\",\"args\":[[{\"units\":3},{\"units\":7},{\"units\":13}],\"fulfill\",\"max\"]}")?)?;
+ let id:str=field(review,"id")?;
+ if !eq(field(review,"winner")?,"1"){return err<i64>("wrong winner");}
+ let inspected:json_doc=doc(resident::exchange(input,format("{{\"op\":\"inspect\",\"args\":[\"{}\"]}}",id))?)?;
+ let resumed:json_doc=doc(resident::exchange(input,"{\"op\":\"resume\",\"args\":[]}")?)?;
+ if !eq(field(inspected,"id")?,id)||!eq(field(resumed,"id")?,id){return err<i64>("wrong review identity");}
+ let before:json_doc=doc(resident::exchange(input,"{\"op\":\"state\",\"args\":[]}")?)?;
+ if !eq(field(before,"stock")?,"12"){return err<i64>("review mutated stock");}
+ let adopted:json_doc=doc(resident::exchange(input,format("{{\"op\":\"approveKeyed\",\"args\":[\"{}\",0,\"approved\"]}}",id))?)?;
+ let receipt:json_doc=doc(resident::exchange(input,format("{{\"op\":\"recover\",\"args\":[\"{}\",\"adopt\",\"approved\"]}}",id))?)?;
+ let a:str=field(receipt,"id")?;
+ if !eq(field(adopted,"receipt")?,a){return err<i64>("wrong adoption receipt");}
+ let reversed:json_doc=doc(resident::exchange(input,format("{{\"op\":\"undoKeyed\",\"args\":[\"{}\",\"reversed\",\"approved\"]}}",id))?)?;
+ let undo:json_doc=doc(resident::exchange(input,format("{{\"op\":\"recover\",\"args\":[\"{}\",\"undo\",\"reversed\"]}}",id))?)?;
+ if !eq(field(reversed,"receipt")?,field(undo,"id")?)||!eq(field(undo,"parent")?,a){return err<i64>("wrong reversal link");}
+ let final:json_doc=doc(resident::exchange(input,"{\"op\":\"state\",\"args\":[]}")?)?;
+ if !eq(field(final,"stock")?,"12")||!eq(field(final,"revision")?,"2"){return err<i64>("wrong final state");}
+ let done:i64=resident::close_stream(input)?;
+ eprint(format("review={} adoption={} reversal={} final={}\n",id,a,field(undo,"id")?,jdoc_serialize(final,0)?));
+ return ok<i64>(0);
+}
+fn main()->i64{let r:result<i64>=run();if !is_ok(r){eprint(error(r));return 1;}return value(r);}

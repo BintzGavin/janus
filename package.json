@@ -41,6 +41,8 @@
     "ASYNC-DOCUMENT.md",
     "CROSS-JSON-DECISIONS.md",
     "KEYS.md",
-    "NOTICE"
+    "NOTICE",
+    "sdk/janus_resident.portal",
+    "RESIDENT-STDIO.md"
   ]
 }

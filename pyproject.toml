@@ -13,10 +13,17 @@ license-files = ["LICENSE", "NOTICE", "sdk/NOTICE.md"]
 dependencies = []
 classifiers = ["Operating System :: POSIX :: Linux", "Programming Language :: Python :: 3"]
 
+[project.scripts]
+janus-source-resident = "swirlcreative_janus_source.janus_resident_run:main"
+janus-source-stream = "swirlcreative_janus_source.janus_resident_run:stream_main"
+
 [tool.setuptools]
 packages = ["swirlcreative_janus_source"]
 package-dir = {swirlcreative_janus_source = "sdk"}
 include-package-data = false
 
 [tool.setuptools.package-data]
-swirlcreative_janus_source = ["*.mjs", "*.json", "*.d.mts", "NOTICE.md"]
+swirlcreative_janus_source = ["*.mjs", "*.json", "*.d.mts", "NOTICE.md", "janus_resident.portal"]
+
+[tool.setuptools.data-files]
+"share/doc/swirlcreative-janus-source" = ["RESIDENT-STDIO.md"]
