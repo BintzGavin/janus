@@ -29,6 +29,17 @@ class Session:
         execution={} if workers is not None else None
         b=evaluate(frozen,prior,reused,workers=1 if workers is None else workers,execution=execution)
         return self._record(b,reused,execution)
+    async def compare_async(self,files,*,pairs=True,routes=None,reuse=None,timeout_s=30):
+        """Detached evaluation is awaitable; capture and record remain on the owner thread."""
+        if __package__:
+            from .compose_async_eval import evaluate_async
+        else:
+            from compose_async_eval import evaluate_async
+        frozen=freeze(self.db,self.path,files,pairs=pairs,routes=routes)
+        prior=self.evidence(reuse) if reuse else None
+        b,reused=await evaluate_async(frozen,prior,timeout_s=timeout_s)
+        require(self.state()==project(b),'application changed, compare again')
+        return self._record(b,reused,None)
     def _record(self,b,reused,execution):
         pin=archive(self.db,b)
         inputs=[dict(pin=pin,index=i)for i in range(len(b['variants']))]

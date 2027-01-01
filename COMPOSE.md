@@ -408,3 +408,7 @@ for an installed wheel, use
 `JANUS_PYTHON_PACKAGE=swirlcreative_janus_source python -B qa/compose-scenarios.py`.
 The existing Python relational session API and JS/TS scenario behavior are
 unchanged.
+
+## Async Python comparisons
+
+For an asyncio application using relational SQLite Compose, `await session.compare_async(files, routes=routes, timeout_s=30)` evaluates the frozen alternatives in one clean child process. The connection stays on its original owner thread. Capturing state, reading saved evidence, encoding/decoding bounded messages, and recording a fresh review still happen on the caller thread; this is not an async SQLite driver. An independent state change invalidates the review. A timeout, cancellation or child failure ends the comparison without recording a review, and there is no automatic retry or adoption. Optional `reuse=review_id` retains the ordinary exact evidence reuse behavior. The ordinary synchronous `compare(..., workers=4)` remains available for parallel route throughput; this separate async mode intentionally uses one child to make cancellation/reaping straightforward. Four active comparisons per loaded SDK module, 16 MiB request, 8 MiB evidence (+16 KiB response envelope), 0.01–120 seconds deadline. Trusted deterministic local policy code only; no descendant process cancellation or arbitrary-code sandbox. Approve and recover explicitly using the same Session API. Run `python3 -BS qa/compose-async-python-evaluation.py` on source and same script `--installed` in clean installed environment.
