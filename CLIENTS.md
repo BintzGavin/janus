@@ -274,3 +274,52 @@ python -m swirlcreative_janus_source.janus_compose_cli start sqlite repairs
 The wheel includes the JavaScript sibling modules so registered Node owners and JSON Compose use the same source protocol. Node 24 is required for these routes. The package does not modify the global import path or claim the unrelated top-level `janus` package name. It is distinct from the optional native socket-client wheel described in BRIDGE.md, and includes no compiled artifacts. Existing direct checkout scripts retain their original imports.
 
 Run `python3 -BS qa/python-source-package.py` with the local build tools already available. It builds and checks the wheel, installs it without an index into a fresh Python environment, uses installed Python and bundled Node clients for both registered app owners, exercises direct JSON and SQLite bindings, runs JSON Compose and parallel SQLite Compose against actual state, and confirms no collision with a pre-existing top-level module name. The qualification is on Linux rather than all platforms supported by an ordinary pure-Python wheel tag.
+
+## Durable application-side decision intents (Python, registered projects)
+
+When a review UI and its executor are different processes, use
+`DecisionJournal` to retain explicit selections and request keys through
+worker restarts. Import from `janus_intents` in source or from
+`swirlcreative_janus_source.janus_intents` in an installed local wheel.
+
+Use a dedicated caller-owned, idle file-backed SQLite connection with default
+transaction/row control and `PRAGMA synchronous=FULL`. The caller closes the
+connection. Create the journal once, then reopen without `create=True`.
+Do not manually edit its table or bypass its recorded request keys.
+
+```python
+journal = DecisionJournal(db, create=True)
+intent = journal.record_adoption(target_descriptor, review_id, selected_index)
+# In a separately invoked worker, reopen DecisionJournal(db).
+record = journal.dispatch(intent["id"])
+```
+
+Recording is separate from dispatch: it stores the caller's explicit choice
+and original registered-project descriptor, owner, review and fresh request
+key, without contacting the provider. It is not authentication or
+authorization. The owner still checks review eligibility and staleness.
+
+A worker first commits a local atomic staged-to-uncertain claim, then makes
+one adoption or reversal call. Competing executors cannot redispatch the
+same intent. Matching original-owner recovery and inspection confirm the
+receipt. `get(id)` and `list()` return journal records. A confirmed receipt
+remains locally available even while the original provider is unreachable.
+It represents a historical decision, not the current business state.
+
+After a worker error or crash, do not redispatch. Use
+`journal.reconcile(id)` to read only the original owner, review, action
+and key. Missing evidence leaves the intent uncertain, including a crash
+before the provider call. This deliberately provides no automatic retry or
+fallback. An explicit reversal uses `journal.record_undo(adopt_intent_id)`
+and a separate dispatch with a new key and the exact original receipt parent.
+
+The first supported scope is registered local Node-owned JSON and Python-owned
+SQLite projects, not service sockets, arbitrary Compose/custom providers or
+external database drivers. The journal is not a scheduler, distributed
+transaction or tamper-proof record. The caller supplies trusted storage and
+descriptor; provider transport remains responsible for its own operation.
+
+Run `python3 -BS qa/decision-intents.py` for a real worker restart and
+receipt-recovery example. The fixture includes a committed mutation followed
+by child exit before local receipt recording, the original owner recovery,
+an explicit reversal and two competing worker processes.
