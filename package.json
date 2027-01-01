@@ -17,6 +17,7 @@
       "import": "./sdk/janus.mjs"
     },
     "./compose": {
+      "types": "./sdk/janus_compose.d.mts",
       "import": "./sdk/janus_compose.mjs"
     }
   },
@@ -35,6 +36,7 @@
     "keys/compose/**/*.json",
     "CLIENTS.md",
     "COMPOSE.md",
+    "COMPOSE-INLINE.md",
     "ASYNC-DOCUMENT.md",
     "CROSS-JSON-DECISIONS.md",
     "KEYS.md",

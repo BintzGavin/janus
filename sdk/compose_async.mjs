@@ -1,5 +1,6 @@
 import {asyncDocumentProvider} from './janus.mjs'
-import {source,evaluate,need,digest,extendSpec,canonical,apply,offers,plain} from './compose_engine.mjs'
+import {evaluate,need,digest,canonical,apply,offers,plain} from './compose_engine.mjs'
+import {planSource,extendInput,snapshotPlan,snapshotExtension} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
 
 // Distinct async API; existing synchronous controllers and file session
@@ -50,7 +51,8 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     close(){need(!busy,'session busy');if(!closed){closed=true;c.close()}},
     recover:(id,action,key)=>exclusive(()=>recover(id,action,key)),
     compare:(plan,{reuse=true}={})=>exclusive(async()=>{
-      const spec=source(plan,await c.state()),last=reuse&&(await c.history()).at(-1)
+      const input=snapshotPlan(plan)
+      const spec=planSource(input,await c.state()),last=reuse&&(await c.history()).at(-1)
       const {bundle,reused,execution}=await evaluate(spec,last?(await inspect(last.id)).bundle:null)
       return {...await review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
     }),
@@ -71,7 +73,8 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
       return {...await review(bundle),maximum,sourcePin:expectedPin,reused:[],...(prefixReuse!==undefined?{execution}:{})}
     }),
     extend:(id,index,suffixes)=>exclusive(async()=>{
-      const parent=(await inspect(id)).bundle,spec=extendSpec(parent,id,index,suffixes,await c.state())
+      const input=snapshotExtension(suffixes)
+      const parent=(await inspect(id)).bundle,spec=extendInput(parent,id,index,input,await c.state())
       const {bundle,reused,execution}=await evaluate(spec)
       need(digest(bundle.variants[1])===digest(parent.variants[index]),'saved candidate replay changed')
       return {...await review(bundle),maximum:spec.maximum,reused,extension:spec.extension,...(spec.prefixReuse!==undefined?{execution}:{})}

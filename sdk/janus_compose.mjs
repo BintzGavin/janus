@@ -1,4 +1,5 @@
-import {source,evaluate,need,digest,extendSpec,canonical} from './compose_engine.mjs'
+import {evaluate,need,digest,canonical} from './compose_engine.mjs'
+import {planSource,extendInput} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
 import {bind,bindMemory,bindDocument} from './compose_document.mjs'
 import {sqliteDocumentStore} from './janus_sqlite_document.mjs'
@@ -37,7 +38,7 @@ function controller(c){
   return Object.freeze({
     owner:c.owner,state:c.state,history:c.history,close:c.close,recover,update:c.update,
     async compare(plan,{reuse=true}={}){
-      const spec=source(plan,c.state())
+      const spec=planSource(plan,c.state())
       const last=reuse&&c.history().at(-1)
       const {bundle,reused,execution}=await evaluate(spec,last?c.inspect(last.id).bundle:null)
       return {...c.review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
@@ -71,7 +72,7 @@ function controller(c){
     },
     async extend(id,index,suffixes){
       const parent=c.inspect(id).bundle
-      const spec=extendSpec(parent,id,index,suffixes,c.state())
+      const spec=extendInput(parent,id,index,suffixes,c.state())
       const {bundle,reused,execution}=await evaluate(spec)
       need(digest(bundle.variants[1])===digest(parent.variants[index]),'saved candidate replay changed')
       return {...c.review(bundle),maximum:spec.maximum,reused,extension:spec.extension,...(spec.prefixReuse!==undefined?{execution}:{})}

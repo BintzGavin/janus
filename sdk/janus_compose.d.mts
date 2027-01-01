@@ -1,0 +1,280 @@
+/** Types describe an application policy contract; they do not inspect JavaScript
+ * policy source, validate JSON values, or authenticate archived evidence. */
+import type { SQLiteDocumentConnection } from './janus.mjs'
+
+export type Order = 'min' | 'max'
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
+export interface RevisionState {
+  revision: number
+  _janus?: never
+}
+export type DocumentState = RevisionState & Record<string, JsonValue>
+export type WritableField<S> = Exclude<Extract<keyof S, string>, 'revision' | '_janus'>
+export type Metrics<K extends string = string> = Record<K, number>
+export type Limits<K extends string = string> = Partial<Metrics<K>>
+export type Route = string[]
+export type Routes = Route[]
+/** Complete trusted module source text, not filenames or callbacks. */
+export interface InlinePlan<K extends string = string, W extends string = string> {
+  schema: 'compose.json/1'
+  write: W
+  metric: K
+  order: Order
+  score: string
+  policies: Record<string, string>
+  maximum?: Limits<K>
+  routes?: Routes
+  prefixReuse?: boolean
+}
+export type ExtensionRequest =
+  | Routes
+  | { routes: Routes; policies: Record<string, string>; policySources?: never }
+  | { routes: Routes; policySources: Record<string, string>; policies?: never }
+export interface Extension {
+  review: string
+  pin: string
+  index: number
+}
+export interface Execution {
+  steps: number
+  skippedPrefixSteps: number
+  skippedWholeRouteSteps: number
+  prefixBytes: number
+}
+export interface ComposeSpec<S extends RevisionState, K extends string, W extends WritableField<S>> {
+  engine: string
+  node: string
+  schema: 'compose.json/1'
+  write: W
+  metric: K
+  order: Order
+  maximum: Limits<K>
+  names: string[]
+  base: S
+  score: string
+  programs: Record<string, string>
+  routes?: Routes
+  prefixReuse?: boolean
+  extension?: Extension
+  portable?: { sourcePin: string }
+}
+export interface Variant<K extends string, D> {
+  label: string
+  metrics: Metrics<K>
+  draft: D
+  excess: Limits<K>
+  changed: boolean
+  eligible: boolean
+}
+export interface Evidence<
+  S extends RevisionState = DocumentState,
+  K extends string = string,
+  W extends WritableField<S> = WritableField<S>
+> {
+  spec: ComposeSpec<S, K, W>
+  scope: string
+  variants: Variant<K, S[W]>[]
+}
+export type Quote<K extends string = string> = Metrics<K> & {
+  strategy: string
+  eligible: boolean
+  excess: Limits<K>
+  changed: boolean
+  effect: string
+}
+export type ReviewStatus = 'prepared' | 'adopted' | 'reversed'
+export interface Review<K extends string = string> {
+  id: string
+  pin: string
+  prior: string | null
+  revision: number
+  status: 'prepared'
+  index: null
+  receipt: null
+  changed: false
+  delta: null
+  metric: K
+  order: Order
+  winner: number | null
+  quotes: Quote<K>[]
+  maximum: Limits<K>
+  reused: string[]
+  execution?: Execution
+}
+export interface ExtendedReview<K extends string = string> extends Review<K> {
+  extension: Extension
+}
+export interface ArchivedReview<K extends string = string> extends Review<K> {
+  sourcePin: string
+}
+export interface History<K extends string = string> {
+  id: string
+  prior: string | null
+  revision: number
+  status: ReviewStatus
+  index: number | null
+  receipt: string | null
+  superseded: boolean
+  displayStatus: ReviewStatus | 'superseded'
+  metric: K
+  order: Order
+  winner: number | null
+  value: number | null
+}
+interface ReceiptBase<S extends RevisionState> {
+  id: string
+  /** Internal receipt key, distinct from the caller's keyed request. */
+  key: string
+  base: number
+  state: S
+}
+export interface AdoptReceipt<S extends RevisionState = DocumentState, K extends string = string>
+  extends ReceiptBase<S> {
+  input: { pin: string; index: number }
+  quote: Quote<K>
+  parent: null
+}
+export interface UndoReceipt<S extends RevisionState = DocumentState> extends ReceiptBase<S> {
+  input: null
+  quote: null
+  parent: string
+}
+export type Receipt<S extends RevisionState = DocumentState, K extends string = string> =
+  AdoptReceipt<S, K> | UndoReceipt<S>
+export interface Replay {
+  id: string
+  pin: string
+  matches: true
+}
+export interface FrontierRow<K extends string> {
+  index: number
+  strategy: string
+  metrics: Partial<Metrics<K>>
+  considered: boolean
+  adoptable: boolean
+  status: 'excluded' | 'dominated' | 'frontier'
+  dominatedBy: number | null
+}
+export interface Frontier<K extends string = string> {
+  id: string
+  pin: string
+  revision: number
+  objectives: Partial<Record<K, Order>>
+  frontier: number[]
+  rows: FrontierRow<K>[]
+}
+
+export type OwnerOptions =
+  | { create: true; owner?: never; backend?: 'janus' }
+  | { create?: false; owner: string; backend?: 'janus' }
+/** Janus metadata is opaque to the adapter and must survive each read/write. */
+export interface DocumentPair<S extends RevisionState> {
+  state: S
+  meta?: unknown
+}
+export interface DocumentReplacement<S extends RevisionState> {
+  state: S
+  meta: unknown
+}
+/** Return an isolated snapshot, including any application CAS identity.
+ * Publish state AND metadata together only if the exact prior still matches. */
+export interface DocumentStorage<
+  S extends RevisionState,
+  R extends DocumentPair<S> = DocumentPair<S>
+> {
+  read(): R
+  commit(prior: R, next: DocumentReplacement<S>): boolean
+}
+/** As above, but read and CAS may await application I/O. A true result means
+ * publication confirmed; false is a definitive conflict; rejection is uncertain. */
+export interface AsyncDocumentStorage<
+  S extends RevisionState,
+  R extends DocumentPair<S> = DocumentPair<S>
+> {
+  read(): R | PromiseLike<R>
+  commit(prior: R, next: DocumentReplacement<S>): boolean | PromiseLike<boolean>
+}
+
+interface Evaluation<S extends RevisionState, K extends string, W extends WritableField<S>> {
+  compare(plan: string | InlinePlan<K, W>, options?: { reuse?: boolean }): Promise<Review<K>>
+  extend(id: string, index: number, suffixes: ExtensionRequest): Promise<ExtendedReview<K>>
+  /** Saved policy sources are trusted executable JavaScript. Both an independently
+   * retained pin and synchronous application compatibility check are required.
+   * This compares on recipient state; it transfers no approval authority. */
+  compareArchived<A extends RevisionState, AW extends WritableField<A>>(
+    evidence: Evidence<A, K, AW>,
+    options: { expectedPin: string; compatible: (source: A, recipient: S) => boolean }
+  ): Promise<ArchivedReview<K>>
+  replay(id: string): Promise<Replay>
+}
+export interface ComposeSession<
+  S extends RevisionState = DocumentState,
+  K extends string = string,
+  W extends WritableField<S> = WritableField<S>
+> extends Evaluation<S, K, W> {
+  readonly owner: string
+  state(): S
+  history(): History<K>[]
+  close(): void
+  /** A synchronous cooperating edit must increment revision exactly once.
+   * Returning a promise from the callback is rejected at runtime. */
+  update(edit: (draft: S) => void): S
+  evidence(id: string): Evidence<S, K, W>
+  frontier(id: string, objectives: Partial<Record<K, Order>>): Frontier<K>
+  approve(id: string, index: number, key: string): AdoptReceipt<S, K>
+  undo(id: string, key: string, parentKey: string): UndoReceipt<S>
+  recover(id: string, action: 'adopt', key: string): AdoptReceipt<S, K>
+  recover(id: string, action: 'undo', key: string): UndoReceipt<S>
+  recover(id: string, action: 'adopt' | 'undo', key: string): Receipt<S, K>
+}
+/** Only owner and close are synchronous. One outstanding operation per handle.
+ * Uncertain commit errors require original-owner reconciliation before writes. */
+export interface AsyncComposeSession<
+  S extends RevisionState = DocumentState,
+  K extends string = string,
+  W extends WritableField<S> = WritableField<S>
+> extends Evaluation<S, K, W> {
+  readonly owner: string
+  state(): Promise<S>
+  history(): Promise<History<K>[]>
+  close(): void
+  /** Storage may be asynchronous; the application edit remains synchronous. */
+  update(edit: (draft: S) => void): Promise<S>
+  evidence(id: string): Promise<Evidence<S, K, W>>
+  frontier(id: string, objectives: Partial<Record<K, Order>>): Promise<Frontier<K>>
+  approve(id: string, index: number, key: string): Promise<AdoptReceipt<S, K>>
+  undo(id: string, key: string, parentKey: string): Promise<UndoReceipt<S>>
+  recover(id: string, action: 'adopt', key: string): Promise<AdoptReceipt<S, K>>
+  recover(id: string, action: 'undo', key: string): Promise<UndoReceipt<S>>
+  recover(id: string, action: 'adopt' | 'undo', key: string): Promise<Receipt<S, K>>
+}
+
+/** Metric names K and writable field W declare the caller's expected policy
+ * contract. Actual plan/source modules and evidence are checked at runtime. */
+export function memorySession<
+  S extends RevisionState = DocumentState,
+  K extends string = string,
+  W extends WritableField<S> = WritableField<S>
+>(initial: S): ComposeSession<S, K, W>
+export function session<
+  S extends RevisionState = DocumentState,
+  K extends string = string,
+  W extends WritableField<S> = WritableField<S>
+>(file: string, options: OwnerOptions): Promise<ComposeSession<S, K, W>>
+export function documentSession<
+  S extends RevisionState = DocumentState,
+  K extends string = string,
+  W extends WritableField<S> = WritableField<S>,
+  R extends DocumentPair<S> = DocumentPair<S>
+>(storage: DocumentStorage<S, R>, options: OwnerOptions): ComposeSession<S, K, W>
+export function sqliteDocumentSession<
+  S extends RevisionState = DocumentState,
+  K extends string = string,
+  W extends WritableField<S> = WritableField<S>
+>(db: SQLiteDocumentConnection, options: OwnerOptions & { table: string; id: string }): ComposeSession<S, K, W>
+export function asyncDocumentSession<
+  S extends RevisionState = DocumentState,
+  K extends string = string,
+  W extends WritableField<S> = WritableField<S>,
+  R extends DocumentPair<S> = DocumentPair<S>
+>(storage: AsyncDocumentStorage<S, R>, options: OwnerOptions): Promise<AsyncComposeSession<S, K, W>>

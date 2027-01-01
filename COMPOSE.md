@@ -33,6 +33,32 @@ A custom storage adapter supplies `read()` returning a detached `{state,meta,...
 
 [Run the repair queue example](examples/repair-queue) and [qualification](qa/compose-document-backends.mjs). Both the sample and previous file-based starter use exactly the same JSON evaluation engine and evidence pins. On one 64-route repair-scheduling workload, a fresh in-memory review took 19.8 ms median, vs 25.7 ms with a JSON file and 20.4 ms for a SQLite document row. Different durability semantics matter; these timings do not claim a general performance advantage.
 
+Generated policy source can also be compared directly, without temporary files. See [inline Compose sources](COMPOSE-INLINE.md).
+
+### TypeScript consumers
+
+The ESM package exports declarations for `@swirlcreative/janus/compose`. Declare the application state, metric-name union and (optionally) the writable field to describe the policy contract:
+
+```ts
+import { memorySession } from '@swirlcreative/janus/compose';
+interface Stock { revision: number; stock: number; site: string }
+const s = memorySession<Stock, 'remaining' | 'cost', 'stock'>({
+  revision: 0, stock: 10, site: 'warehouse'
+});
+const review = await s.compare('/absolute/path/plan.json');
+const saved = s.evidence(review.id);
+const draft: number = saved.variants[1].draft;
+if (review.winner !== null) {
+  // After explicit operator approval, apply exactly the saved alternative.
+  const applied = s.approve(review.id, review.winner, 'operator-approved');
+  console.log(applied.state.stock);
+}
+```
+
+The state type is inferred for ordinary memory sessions. Type parameters declare the caller's expected policy contract, not a compile-time proof of external policy code or archived evidence. Runtime checks remain mandatory. Metrics use safe integers and state must use canonical JSON-compatible values. `DocumentStorage<S,R>` carries the application's CAS read identity in `R` and keeps Janus metadata opaque. The asynchronous counterpart `AsyncDocumentStorage<S,R>` allows awaitable reads/CAS and its `AsyncComposeSession` methods return promises, except the owner property and synchronous close. The update and archive compatibility callbacks remain synchronous regardless of storage. The file, SQLite and custom constructors require either create or the original owner.
+
+Run the installed-package type qualification with `TSC=/path/to/tsc python3 qa/compose-types-package.py`. It compiles the strict NodeNext consumer, checks expected type errors and runs the emitted JavaScript against the package installed offline.
+
 ## Recompare a saved policy on a different owner
 
 A source review can retain trusted policy evidence even after the original files disappear. To use it on another application-owned JSON document (memory, file, SQLite row or custom CAS), deliberately recompare the archived policy against the recipient's current state.
