@@ -1,0 +1,74 @@
+// Application-side storage wire; application owns dispatch, CAS and deadline.
+pub record StorageRequest {op:str;prior:str;next:str;}
+pub fn storage_limit()->i64{return 8388608;}
+
+// Portal's bounded JSON document parser rejects malformed UTF-8, surrogate
+// escapes and duplicate decoded keys. Validate wire numbers independently.
+fn checked_numbers(d:json_doc,id:i64)->result<i64>{
+ let kind:i64=jdoc_kind(d,id)?;
+ if kind==2{
+  let n:f64=parse_f64(jdoc_text(d,id)?)?;
+  // Every binary64 value larger than MAX_SAFE_INTEGER is integer-valued.
+  if n>9007199254740991.0||n< -9007199254740991.0||(n==0.0&&f64_signbit(n)){return err<i64>("unsafe storage JSON number");}
+ }
+ if kind==1||kind==4{
+  var i:i64=0;let count:i64=jdoc_size(d,id)?;
+  while i<count{let checked:i64=checked_numbers(d,jdoc_at(d,id,i)?)?;i=i+1;}
+ }
+ return ok<i64>(0);
+}
+fn snapshot(d:json_doc,id:i64,require_meta:bool)->result<i64>{
+ if jdoc_kind(d,id)?!=1||jdoc_kind(d,jdoc_get(d,id,"state")?)?!=1{return err<i64>("invalid storage snapshot");}
+ let m:result<i64>=jdoc_get(d,id,"meta");
+ if require_meta&&!is_ok(m){return err<i64>("missing storage metadata");}
+ if is_ok(m)&&jdoc_kind(d,value(m))?!=1{return err<i64>("invalid storage metadata");}
+ return ok<i64>(0);
+}
+// For an already bounded HTTP request body or complete executable input.
+pub fn decode_request(frame:str)->result<StorageRequest>{
+ let n:i64=len(frame);
+ if n<1||n>storage_limit()||byte(frame,n-1)!=10||find_byte(frame,0,n,13)!=n||find_byte(frame,0,n,10)!=n-1{return err<StorageRequest>("invalid storage request frame");}
+ let d:json_doc=jdoc_parse(slice(frame,0,n-1))?;
+ let checked:i64=checked_numbers(d,0)?;
+ if jdoc_kind(d,0)?!=1||jdoc_size(d,0)?!=2{return err<StorageRequest>("invalid storage envelope");}
+ let o:i64=jdoc_get(d,0,"op")?;let a:i64=jdoc_get(d,0,"args")?;
+ if jdoc_kind(d,o)?!=3||jdoc_kind(d,a)?!=4{return err<StorageRequest>("invalid storage envelope");}
+ let op:str=jdoc_text(d,o)?;let count:i64=jdoc_size(d,a)?;
+ if eq(op,"read")&&count==0{return ok<StorageRequest>(StorageRequest(op,"",""));}
+ if eq(op,"commit")&&count==2{
+  let p:i64=jdoc_at(d,a,0)?;let q:i64=jdoc_at(d,a,1)?;
+  let prior_ok:i64=snapshot(d,p,false)?;let next_ok:i64=snapshot(d,q,true)?;
+  return ok<StorageRequest>(StorageRequest(op,jdoc_serialize(d,p)?,jdoc_serialize(d,q)?));
+ }
+ return err<StorageRequest>("invalid storage operation");
+}
+// Read by bounded chunks, including EOF, before the app opens its transaction.
+fn read_frame(input:stdin_reader)->result<str>{
+ let out:buffer=buffer_new();var size:i64=0;
+ while size<=storage_limit(){
+  var cap:i64=storage_limit()-size+1;if cap>1048576{cap=1048576;}
+  let part:str=stdin_read_chunk(input,cap)?;
+  if len(part)==0{return ok<str>(buffer_take(out));}
+  size=size+len(part);if size>storage_limit(){return err<str>("storage request exceeds 8 MiB");}
+  buffer_append(out,part);
+ }
+ return err<str>("storage request exceeds 8 MiB");
+}
+pub fn read_request()->result<StorageRequest>{
+ let input:stdin_reader=stdin_open()?;
+ let frame:result<str>=read_frame(input);
+ let closed:i64=stdin_close(input)?;
+ if !is_ok(frame){return err<StorageRequest>(error(frame));}
+ return decode_request(value(frame));
+}
+pub fn read_reply(snapshot_json:str)->result<str>{
+ let d:json_doc=jdoc_parse(snapshot_json)?;
+ let checked:i64=checked_numbers(d,0)?;let shape:i64=snapshot(d,0,false)?;
+ let reply:str=concat(concat("{\"result\":",jdoc_serialize(d,0)?),"}\n");
+ if len(reply)>storage_limit(){return err<str>("storage reply exceeds 8 MiB");}
+ return ok<str>(reply);
+}
+// The caller may emit this only after it knows the durable CAS outcome.
+pub fn commit_reply(published:bool)->str{
+ if published{return "{\"result\":true}\n";}return "{\"result\":false}\n";
+}

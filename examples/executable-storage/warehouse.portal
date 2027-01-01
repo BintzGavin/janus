@@ -1,0 +1,99 @@
+// Same local normalized SQLite state and journal as warehouse.py/.mjs.
+use "../../sdk/janus_storage_handler.portal" as wire;
+fn equal_node(a:json_doc,x:i64,b:json_doc,y:i64)->result<bool>{
+ let k:i64=jdoc_kind(a,x)?;if k!=jdoc_kind(b,y)?{return ok<bool>(false);}
+ if k==1||k==4{
+  let n:i64=jdoc_size(a,x)?;if n!=jdoc_size(b,y)?{return ok<bool>(false);}
+  var i:i64=0;while i<n{
+   let child:i64=jdoc_at(a,x,i)?;var other:i64=0;
+   if k==1{
+    let found:result<i64>=jdoc_get(b,y,jdoc_key(a,x,i)?);
+    if !is_ok(found){return ok<bool>(false);}other=value(found);
+   }else{other=jdoc_at(b,y,i)?;}
+   if !equal_node(a,child,b,other)?{return ok<bool>(false);}
+   i=i+1;
+  }
+  return ok<bool>(true);
+ }
+ if k==2{return ok<bool>(parse_f64(jdoc_text(a,x)?)?==parse_f64(jdoc_text(b,y)?)?);}
+ return ok<bool>(eq(jdoc_text(a,x)?,jdoc_text(b,y)?));
+}
+pub record Bin {sku:str;available:i64;reserved:i64;}
+fn by_text(s:str)->result<str>{let d:json_doc=jdoc_new(3,s)?;return jdoc_serialize(d,0);}
+fn snapshot(db:database)->result<str>{
+ let w:statement=db_prepare(db,"SELECT revision FROM warehouses WHERE id='west'")?;
+ if stmt_step(w)?!=1{return err<str>("missing warehouse");}
+ let revision:i64=stmt_i64(w,0)?;let wc:i64=stmt_close(w)?;
+ let bins:statement=db_prepare(db,"SELECT sku,available,reserved FROM bins WHERE warehouse='west' ORDER BY sku COLLATE BINARY")?;
+ let out:buffer=buffer_new();buffer_append(out,"{\"state\":{\"revision\":");buffer_integer(out,revision);buffer_append(out,",\"inventory\":[");
+ var count:i64=0;
+ while stmt_step(bins)?==1{
+  if count>0{buffer_append(out,",");}
+  let rec:str=json_encode<Bin>(Bin(stmt_text(bins,0)?,stmt_i64(bins,1)?,stmt_i64(bins,2)?))?;
+  buffer_append(out,rec);count=count+1;
+ }
+ let bc:i64=stmt_close(bins)?;buffer_append(out,"]},\"journal\":");
+ let j:statement=db_prepare(db,"SELECT body FROM journal WHERE resource='west'")?;
+ if stmt_step(j)?==1{
+  let body:str=stmt_text(j,0)?;buffer_append(out,by_text(body)?);buffer_append(out,",\"meta\":");buffer_append(out,body);
+ }else{buffer_append(out,"null");}
+ let jc:i64=stmt_close(j)?;buffer_append(out,"}");return ok<str>(buffer_take(out));
+}
+fn integer(d:json_doc,id:i64,key:str)->result<i64>{
+ let x:i64=jdoc_get(d,id,key)?;if jdoc_kind(d,x)?!=2{return err<i64>("expected integer");}return parse_i64(jdoc_text(d,x)?);
+}
+fn publish(db:database,prior:str,next:str,mode:str)->result<bool>{
+ let start:i64=db_exec(db,"BEGIN IMMEDIATE")?;
+ let current:json_doc=jdoc_parse(snapshot(db)?)?;let expected:json_doc=jdoc_parse(prior)?;let wanted:json_doc=jdoc_parse(next)?;
+ if !equal_node(current,0,expected,0)?{let rb:i64=db_exec(db,"ROLLBACK")?;return ok<bool>(false);}
+ let old:i64=jdoc_get(current,0,"state")?;let state:i64=jdoc_get(wanted,0,"state")?;
+ if !equal_node(current,old,wanted,state)?{
+  if jdoc_size(wanted,state)?!=2||integer(wanted,state,"revision")?!=integer(current,old,"revision")?+1{return err<bool>("unexpected projected revision");}
+  let a:i64=jdoc_get(current,old,"inventory")?;let b:i64=jdoc_get(wanted,state,"inventory")?;
+  let n:i64=jdoc_size(current,a)?;if n!=jdoc_size(wanted,b)?||jdoc_kind(wanted,b)?!=4{return err<bool>("unexpected inventory");}
+  var i:i64=0;while i<n{
+   let x:i64=jdoc_at(wanted,b,i)?;let y:i64=jdoc_at(current,a,i)?;
+   let sx:i64=jdoc_get(wanted,x,"sku")?;let sy:i64=jdoc_get(current,y,"sku")?;
+   if jdoc_size(wanted,x)?!=3||!equal_node(wanted,sx,current,sy)?{return err<bool>("unexpected SKU");}
+   let u:statement=db_prepare(db,"UPDATE bins SET available=?,reserved=? WHERE warehouse='west' AND sku=?")?;
+   let p:i64=stmt_bind_i64(u,1,integer(wanted,x,"available")?)?;let q:i64=stmt_bind_i64(u,2,integer(wanted,x,"reserved")?)?;
+   let r:i64=stmt_bind_text(u,3,jdoc_text(wanted,sx)?)?;let done:i64=stmt_step(u)?;let c:i64=stmt_close(u)?;
+   if eq(mode,"before"){return err<bool>("injected uncommitted update");}
+   i=i+1;
+  }
+  let w:statement=db_prepare(db,"UPDATE warehouses SET revision=? WHERE id='west'")?;
+  let p:i64=stmt_bind_i64(w,1,integer(wanted,state,"revision")?)?;let done:i64=stmt_step(w)?;let wc:i64=stmt_close(w)?;
+ }
+ let meta:i64=jdoc_get(wanted,0,"meta")?;let body:str=jdoc_serialize(wanted,meta)?;
+ let j:statement=db_prepare(db,"INSERT INTO journal(resource,body) VALUES('west',?) ON CONFLICT(resource) DO UPDATE SET body=excluded.body")?;
+ let p:i64=stmt_bind_text(j,1,body)?;let done:i64=stmt_step(j)?;let jc:i64=stmt_close(j)?;
+ let stored:json_doc=jdoc_parse(snapshot(db)?)?;
+ if !equal_node(stored,jdoc_get(stored,0,"state")?,wanted,state)?||!equal_node(stored,jdoc_get(stored,0,"meta")?,wanted,meta)?||!eq(jdoc_text(stored,jdoc_get(stored,0,"journal")?)?,body){return err<bool>("mapper changed state");}
+ let committed:i64=db_exec(db,"COMMIT")?;
+ if eq(mode,"after"){return err<bool>("injected failure after commit");}
+ return ok<bool>(true);
+}
+fn work(db:database,r:wire::StorageRequest,mode:str)->result<str>{
+ let sync:i64=db_exec(db,"PRAGMA synchronous=FULL")?;
+ if eq(r.op,"read"){
+  let start:i64=db_exec(db,"BEGIN")?;let s:str=snapshot(db)?;let rb:i64=db_exec(db,"ROLLBACK")?;
+  return wire::read_reply(s);
+ }
+ return ok<str>(wire::commit_reply(publish(db,r.prior,r.next,mode)?));
+}
+fn run()->result<str>{
+ if argc()!=3{return err<str>("expected database and mode");}
+ let r:wire::StorageRequest=wire::read_request()?;
+ let db:database=db_open_mode(arg(1),"read-write")?;
+ let reply:result<str>=work(db,r,arg(2));
+ // A failed operation never sends an ACK; rollback any unfinished transaction.
+ // After COMMIT an error still remains unknown to the caller.
+ if !is_ok(reply){let ignored:result<i64>=db_exec(db,"ROLLBACK");}
+ let closed:i64=db_close(db)?;
+ return reply;
+}
+fn main()->i64{
+ let r:result<str>=run();if !is_ok(r){eprint(error(r));return 2;}
+ if eq(arg(2),"partial")&&eq(value(r),wire::commit_reply(true)){print("{\"result\":");flush();return 3;}
+ print(value(r));flush();return 0;
+}

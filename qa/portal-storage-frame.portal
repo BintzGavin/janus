@@ -1,0 +1,20 @@
+use "../sdk/janus_storage_handler.portal" as wire;
+fn run()->result<str>{
+ let request:wire::StorageRequest=wire::read_request()?;
+ if eq(arg(1),"echo"){return wire::read_reply(request.prior);}
+ if eq(arg(1),"signed-output"){return wire::read_reply("{\"state\":{},\"opaque\":{\"token\":-0}}");}
+ if eq(arg(1),"unsafe-output"){return wire::read_reply("{\"state\":{\"x\":9007199254740992.0}}");}
+ if eq(arg(1),"output-bound")||eq(arg(1),"output-over"){
+  let b:buffer=buffer_new();buffer_append(b,"{\"state\":{\"x\":\"");
+  var pad:i64=wire::storage_limit()-len("{\"result\":{\"state\":{\"x\":\"\"}}}\n");
+  if eq(arg(1),"output-over"){pad=pad+1;}
+  var i:i64=0;while i<pad{buffer_byte(b,120);i=i+1;}
+  buffer_append(b,"\"}}");return wire::read_reply(buffer_take(b));
+ }
+ if eq(request.op,"read"){return wire::read_reply("{\"state\":{}}");}
+ return ok<str>(wire::commit_reply(true));
+}
+fn main()->i64{
+ let r:result<str>=run();if !is_ok(r){eprint(error(r));return 2;}
+ print(value(r));flush();return 0;
+}

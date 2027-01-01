@@ -49,6 +49,7 @@
     "sdk/janus_resident.portal",
     "RESIDENT-STDIO.md",
     "sdk/janus.portal",
-    "sdk/janus_resident_typed.portal"
+    "sdk/janus_resident_typed.portal",
+    "sdk/janus_storage_handler.portal"
   ]
 }

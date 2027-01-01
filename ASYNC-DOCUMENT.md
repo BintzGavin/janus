@@ -227,3 +227,66 @@ completion/failure controls and `node qa/node-storage-producer.mjs` for the
 native executable/HTTP transaction, lost response and same-database
 Node/Python recovery evidence. The HTTP fixture is local loopback only, not
 an authenticated production server.
+
+## Portal storage producers
+
+Portal applications can use the same storage wire with the native
+`sdk/janus_storage_handler.portal` source module. It uses the ordinary
+Portal JSON-document and stdin APIs, with no native shim or registry
+dependency. The app explicitly dispatches a decoded request to its own
+read or atomic CAS implementation; the SDK does not choose policies,
+own the database transaction, authenticate HTTP or retry.
+
+```portal
+use "janus_storage_handler.portal" as storage;
+
+fn run()->result<str>{
+ let request:storage::StorageRequest=storage::read_request()?;
+ if eq(request.op,"read"){
+  return storage::read_reply(app_snapshot_json()?);
+ }
+ let published:bool=app_compare_and_swap(request.prior,request.next)?;
+ return ok<str>(storage::commit_reply(published));
+}
+```
+
+The application supplies the two app functions and prints the returned
+frame followed by `flush()` only on success; any unconfirmed outcome
+must exit unsuccessfully, not emit a negative ACK. For already bounded
+authenticated HTTP bodies, use `decode_request(frame)` instead.
+`read_request()` waits for EOF and validates all input before dispatch.
+The same 8 MiB frame cap applies to input and encoded replies, subject
+also to Portal's bounded JSON-document depth/node limits.
+The returned snapshots preserve all fields, including opaque CAS identity;
+their JSON formatting is not an identity guarantee. The module rejects
+malformed UTF-8, duplicate decoded keys, unpaired surrogate escapes,
+nonfinite and unsafe integer-valued numbers, and negative zero, including
+negative underflow. Use strings for wider or sign-sensitive identities.
+
+Use `storage_limit()` to bound request reading for HTTP. The caller owns the
+transport deadline, authentication, state/journal atomicity, and process
+lifetime. `commit_reply(true)` requires definite durable publication,
+`commit_reply(false)` requires definite nonpublication. A failed callback,
+partial output or lost reply remains uncertain: reattach to the original
+owner and recover the original request key before another mutation.
+
+The [Portal warehouse](examples/executable-storage/warehouse.portal)
+uses the exact normalized SQLite tables as the Python and Node warehouse
+examples. With the existing Portal RC39 Linux compiler and Node 24:
+
+```sh
+P=/absolute/path/to/portal
+"$P" compiler --edition graph-v1 build examples/executable-storage/warehouse.portal --source-root "$PWD" -o /tmp/janus-warehouse
+node qa/portal-storage-producer.mjs /tmp/janus-warehouse
+"$P" compiler --edition graph-v1 build qa/portal-storage-frame.portal --source-root "$PWD" -o /tmp/janus-frame
+python3 -BS qa/portal-storage-handler.py /tmp/janus-frame
+python3 -BS qa/portal-storage-package.py "$P"
+```
+
+Native qualification covers deliberate nonwinning adoption, competing
+writer stale refusal, partial transaction rollback, a successful COMMIT
+followed by lost or partial output, original owner/key recovery and explicit
+reversal through the existing Python/Node producers on the same database.
+The Portal module is included in source npm and wheel packages; it is not
+a compiled binary or registry release. No automatic adoption or remote
+storage service is provided.
