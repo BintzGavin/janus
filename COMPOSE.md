@@ -1,6 +1,6 @@
 # Compare policy changes on one draft
 
-Compose runs the current draft, each policy alone and both orders of every pair. You can inspect the exact proposed result and save one choice. Approval applies that saved result without running the policies again. Each review keeps its input, source, scores and outcome digests. Only explicit approval changes the business draft.
+By default, Compose runs the current draft, each policy alone and both orders of every pair. You can also define the exact ordered policy sequences to compare. You can inspect the exact proposed result and save one choice. Approval applies that saved result without running the policies again. Each review keeps its input, source, scores and outcome digests. Only explicit approval changes the business draft.
 
 ## First use
 
@@ -71,7 +71,25 @@ All cooperating business writers increment the revision once in the same commit.
 * JSON plans use `compose.json/1`. Specify write, score, metric, order, optional maximum and a policies object mapping names to module paths. Each self-contained ES module exports a default synchronous function. A policy takes frozen state and a measure function and returns a replacement value for the writable field. Scoring returns named integer metrics. Invalid business data should throw.
 * SQLite plans use `{"schema":"compose.sqlite/1","app":"app.py","policies":["a.py","b.py"]}`. The application declares tables, write, metric, order and optional maximum. Its score(db) returns integer metrics and a boolean ok. Each policy supplies run(db,app) on the isolated in-memory copy. The saved diff can change only declared writable tables. Keep the trusted app module fixed and available. Only the starter generator needs a seed function.
 
-Use one to six policies. Each path gets a fresh draft. Order is min or max. Store deterministic rules with no mutable dependencies, external imports beyond a fixed runtime, clocks or side effects. Programs execute with the user's permissions. The session cannot isolate untrusted code or reverse outside effects. JSON allows 240,000 encoded input bytes per review, including embedded evidence. Other provider limits apply. SQLite allows 8 MiB per evidence bundle. Its evidence write precedes review creation and may leave an unattached record after interruption. History grows without automatic pruning.
+Use one to six policies. Each path gets a fresh draft.
+
+### Compare a chosen sequence of policies
+
+In either plan format, add an optional `routes` array. Each route is an ordered array of declared policy names (for SQLite, the source filenames without `.py`). This replaces the default single-policy and pairwise enumeration, not the current-state baseline.
+
+```json
+"routes": [
+  ["receive", "reserve", "dispatch"],
+  ["reserve", "dispatch", "receive"],
+  ["receive", "reserve", "dispatch", "receive", "reserve", "dispatch"]
+]
+```
+
+This example compares different orderings and two passes through a warehouse workflow. Route row 0 is always the current state. Further rows follow the listed order. Each candidate begins from the same revision. Later stages see the previous stage's changes, but no other candidate's changes. Repeating a policy in a single path is allowed. Use 1–64 distinct nonempty routes of up to 12 stages, within the existing evidence and input size limits. A plan without `routes` retains normal pairwise behavior. A saved review retains its exact ordered routes and sources; approval uses that saved outcome, even if the file on disk has changed. Revising one policy invalidates only cached routes that use that source, when the state and other replay identity are unchanged. Current and reordered matching routes can be reused.
+
+From the Python SDK pass routes directly: `s.compare(files, routes=[["receive", "reserve", "dispatch"]])`. Node reads the routes from the plan. Run `python3 -BS qa/compose-routes.py` for two real disposable providers and independent outcome checks. With a trusted earlier source checkout, pass its root as the optional argument to test replay from that exact prior engine.
+
+Order is min or max. Store deterministic rules with no mutable dependencies, external imports beyond a fixed runtime, clocks or side effects. Programs execute with the user's permissions. The session cannot isolate untrusted code or reverse outside effects. JSON allows 240,000 encoded input bytes per review, including embedded evidence. Other provider limits apply. SQLite allows 8 MiB per evidence bundle. Its evidence write precedes review creation and may leave an unattached record after interruption. History grows without automatic pruning.
 
 ## Use the SDK from source or an installed slot
 

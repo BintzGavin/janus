@@ -25,7 +25,8 @@ def plans(cfg):
     plan=Path(cfg['plan'])
     spec=read(plan)
     require(spec['schema']=='compose.sqlite/1' and type(spec['policies'])is list,'expected compose.sqlite/1')
-    return plan.parent/spec['app'],[plan.parent/file for file in spec['policies']]
+    require('routes' not in spec or type(spec['routes'])is list,'expected explicit routes array')
+    return plan.parent/spec['app'],[plan.parent/file for file in spec['policies']],spec.get('routes')
 def sql(cfg,op,args,fresh):
     path=Path(cfg['file'])
     mode='ro' if op in ('preview','attach','recover','history','diff','state','replay','export')else 'rw'
@@ -33,9 +34,9 @@ def sql(cfg,op,args,fresh):
         require(db.execute('PRAGMA journal_mode').fetchone()[0]=='delete','expected SQLite delete journal')
         if mode=='rw':db.execute('PRAGMA synchronous=FULL')
         if op in ('preview','init','attach'):
-            app,files=plans(cfg)
+            app,files,routes=plans(cfg)
             require(type(epoch(db)) is int and epoch(db)>=0,'expected epoch row 1 and nonnegative revision')
-            frozen=freeze(db,app,files)
+            frozen=freeze(db,app,files,routes=routes)
             if op=='preview':
                 b=evaluate(frozen)
                 qs=[quote(v)for v in b['variants']]
@@ -50,10 +51,10 @@ def sql(cfg,op,args,fresh):
         with contextlib.closing(Session(db,app,owner=cfg.get('owner'),create=op=='init')) as s:
             if op in ('init','attach'):return dict(cfg,owner=s.owner)
             if op=='compare':
-                target,files=plans(cfg)
+                target,files,routes=plans(cfg)
                 require(target.resolve()==app,'plan changed application')
                 prior=None if fresh else next(iter(s.history()[::-1]),{}).get('id')
-                return s.compare(files,reuse=prior)
+                return s.compare(files,routes=routes,reuse=prior)
             if op=='export':return s.evidence(*args)
             if op=='replay':return dict(id=args[0],matches=True,pin=digest(s.evidence(*args,rerun=True)))
             if op=='diff':

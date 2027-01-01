@@ -17,19 +17,34 @@ export function canonical(x){
 }
 export const digest=x=>createHash('sha256').update(canonical(x)).digest('hex')
 const engine=digest(readFileSync(new URL(import.meta.url),'utf8'))
+// Exact RC14 pairwise engine identity. Its frozen spec and evaluation order
+// remain readable and replayable without changing earlier receipt hashes.
+const pairwiseEngine='b7ff4b2d4b6b7dc04b09eb5d64f16e009272775048adfbfa9253a387dc00ba80'
+function explicitRoutes(routes,names){
+  need(Array.isArray(routes)&&routes.length>=1&&routes.length<=64,'expected 1–64 explicit routes')
+  const known=new Set(names), seen=new Set()
+  for(const path of routes){
+    need(Array.isArray(path)&&path.length>=1&&path.length<=12&&path.every(k=>known.has(k)),'expected route of 1–12 known policy names')
+    const label=path.join('+')
+    need(!seen.has(label),'duplicate route')
+    seen.add(label)
+  }
+  return routes
+}
 const freeze=x=>{
   if(x && typeof x==='object'){Object.values(x).forEach(freeze);Object.freeze(x)}
   return x
 }
 export function source(file,state){
   const read=p=>readFileSync(resolve(dirname(file),p),'utf8')
-  const {schema,write,score,metric,order,policies,maximum={}}=JSON.parse(readFileSync(file))
+  const {schema,write,score,metric,order,policies,maximum={},routes}=JSON.parse(readFileSync(file))
   need(schema==='compose.json/1' && name(write) && write!=='revision' && Object.hasOwn(state,write),'expected an existing draft field')
   need(name(metric) && ['min','max'].includes(order) && plain(maximum) && Object.values(maximum).every(Number.isSafeInteger),'expected metric, order and integer limits')
   const names=Object.keys(policies)
   need(names.length && names.length<=6 && names.every(k=>name(k)&&k!=='current'),'expected 1–6 named policies')
   return {engine,node:process.version,schema,write,metric,order,maximum,names,base:JSON.parse(canonical(state)),score:read(score),
-          programs:Object.fromEntries(names.map(k=>[k,read(policies[k])]))}
+          programs:Object.fromEntries(names.map(k=>[k,read(policies[k])])),
+          ...(routes===undefined?{}:{routes:explicitRoutes(routes,names)})}
 }
 async function load(text){
   const m=await import('data:text/javascript;base64,'+Buffer.from(text).toString('base64'))
@@ -37,10 +52,10 @@ async function load(text){
   return m.default
 }
 export async function evaluate(spec,old){
-  need(spec.engine===engine && spec.node===process.version,'use the original engine and Node version')
+  need((spec.engine===engine||spec.engine===pairwiseEngine&&!Object.hasOwn(spec,'routes')) && spec.node===process.version,'use the original engine and Node version')
   const {base,names,write,maximum,programs,metric}=freeze(spec)
-  const routes=[[],...names.map(n=>[n]),...names.flatMap(a=>names.filter(b=>b!==a).map(b=>[a,b]))]
-  const {programs:omit,names:other,...constant}=spec
+  const routes=Object.hasOwn(spec,'routes')?[[],...explicitRoutes(spec.routes,names)]:[[],...names.map(n=>[n]),...names.flatMap(a=>names.filter(b=>b!==a).map(b=>[a,b]))]
+  const {programs:omit,names:other,routes:enumeration,...constant}=spec
   const scope=digest(constant), reused=[], variants=[]
   const cache=old?.scope===scope?old.variants:[]
   const score=await load(spec.score)

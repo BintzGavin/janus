@@ -38,7 +38,16 @@ def changes(before,after,writable):
                 require(t in writable,'changed read-only input')
                 diff.append([t,k,a.get(k),b.get(k)])
     return diff
-def freeze(db,app_path,files,*,pairs=True):
+def explicit_routes(routes,names):
+    require(type(routes)is list and 1<=len(routes)<=64,'expected 1–64 explicit routes')
+    seen=set()
+    for path in routes:
+        require(type(path)is list and 1<=len(path)<=12 and all(type(k)is str and k in names for k in path),'expected route of 1–12 known policy names')
+        key=tuple(path)
+        require(key not in seen,'duplicate route')
+        seen.add(key)
+    return routes
+def freeze(db,app_path,files,*,pairs=True,routes=None):
     source=Path(app_path).read_text()
     app=module(source)
     policies={Path(p).stem:Path(p).read_text()for p in files}
@@ -48,12 +57,17 @@ def freeze(db,app_path,files,*,pairs=True):
         db.execute('BEGIN')
         start=snapshot(db,app.tables)
         revision=epoch(db)
-    return dict(app=source,policies=policies,names=list(policies),base=start,revision=revision,pairs=pairs,python=sys.version.split()[0])
+    frozen=dict(app=source,policies=policies,names=list(policies),base=start,revision=revision,pairs=pairs,python=sys.version.split()[0])
+    if routes is not None:frozen['routes']=explicit_routes(routes,list(policies))
+    return frozen
 def evaluate(frozen,prior=None,reused=None):
     require(frozen['python']==sys.version.split()[0],'use the original Python version for replay')
     start=frozen['base'];policies=frozen['policies']
-    variants=[()]+[(k,) for k in frozen['names']]
-    if frozen['pairs']:variants.extend(itertools.permutations(frozen['names'],2))
+    if 'routes' in frozen:
+        variants=[()]+[tuple(path) for path in explicit_routes(frozen['routes'],frozen['names'])]
+    else:
+        variants=[()]+[(k,) for k in frozen['names']]
+        if frozen['pairs']:variants.extend(itertools.permutations(frozen['names'],2))
     app=module(frozen['app'])
     maximum=getattr(app,'maximum',{})
     require(type(maximum)is dict and all(type(k)is str and type(n)is int and k!='ok' for k,n in maximum.items()),'expected integer maximums')
@@ -129,5 +143,6 @@ def load(db,pin):
 def replay(db,pin):
     b=load(db,pin)
     frozen={k:b[k]for k in ['app','policies','names','base','revision','pairs','python']}
+    if 'routes' in b:frozen['routes']=b['routes']
     require(digest(evaluate(frozen))==pin,'replay mismatch')
     return b

@@ -12,8 +12,8 @@ class Session:
         self.owner=self.api.owner
         require(create or owner==self.owner,'different application owner')
     def close(self):self.api.close()
-    def compare(self,files,*,pairs=True,reuse=None):
-        frozen=freeze(self.db,self.path,files,pairs=pairs)
+    def compare(self,files,*,pairs=True,routes=None,reuse=None):
+        frozen=freeze(self.db,self.path,files,pairs=pairs,routes=routes)
         reused=[]
         prior=self.evidence(reuse) if reuse else None
         b=evaluate(frozen,prior,reused)
