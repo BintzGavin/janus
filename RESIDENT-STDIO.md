@@ -27,7 +27,7 @@ Wheel janus-source-stream accepts only the existing stream TARGET ORIGINAL_PINNE
 
 ## Qualification
 
-`python3 -BS qa/native_resident.py --portal /absolute/portal --faults --benchmark` exercises a real registered SQLite fixture, explicit non-winning adoption, independent exact receipt/reversal recovery, unrelated-row preservation, wrong owner and malformed/oversized/unkeyed request/reply faults, bounded stalled reply, cancellation during idle and committed-but-unacknowledged mutation, and alternate native process-per-operation vs supervised resident timings. Installed smoke uses `--mode npm --package-root /absolute/node_modules/@swirlcreative/janus` or `--mode wheel --package-root /absolute/venv` with --portal and actual installed helper/launcher. Results qualify only the actual tested Linux toolchain/provider, not typed parity or generic Blood/Rust/socket/Windows support.
+`python3 -BS qa/native_resident.py --portal /absolute/portal --faults --benchmark` exercises a real registered SQLite fixture, explicit non-winning adoption, independent exact receipt/reversal recovery, unrelated-row preservation, wrong owner and malformed/oversized/unkeyed request/reply faults, bounded stalled reply, cancellation during idle and committed-but-unacknowledged mutation, and alternate native process-per-operation vs supervised resident timings. Installed smoke uses `--mode npm --package-root /absolute/node_modules/@swirlcreative/janus` or `--mode wheel --package-root /absolute/venv` with --portal and actual installed helper/launcher. Results qualify only the actual tested Linux toolchain/provider, not typed parity or generic socket/Windows support; separate Blood and Rust source routes are below.
 
 On the qualified Linux x86-64 host with Portal RC22, three alternating pairs of this native SQLite warehouse lifecycle completed the same ten operations and verified the same outcome. The measured median elapsed time was 1,511.9 ms for ten process-per-operation launches versus 207.0 ms for one resident stream (about 7.3× on this sample). This includes process startup and is not a general latency, throughput or token-efficiency guarantee.
 
@@ -99,3 +99,20 @@ stream and ten one-shot streams. The fixture chooses an explicit
 non-winning eligible plan, verifies both keyed receipt identities and
 reversal, and deliberately substitutes a wrong selected index after a
 real committed adoption to ensure the application stops without retry.
+
+### Raw Rust sessions
+
+The dependency-free local source crate in [sdk/rust](sdk/rust/README.md)
+also exports a serial supervised resident client. It returns raw JSON strings
+using the existing supervisor's validated envelope, and preserves the
+process-per-operation default. The Rust application is responsible for
+decoding and verifying semantic response fields; this is not typed
+Review/Receipt parity with Portal or Blood.
+
+Run the native JSON/SQLite source qualification with an existing Rust
+1.88+ toolchain:
+
+    python3 -BS qa/rust-resident.py /absolute/cargo
+
+The Rust path crate and its examples remain source-checkout-only, not a
+registry release or npm/wheel native payload.

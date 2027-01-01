@@ -1,4 +1,4 @@
-//! Dependency-free client for one operation on a trusted local Janus source SDK.
+//! Dependency-free one-shot and supervised resident clients for a trusted local Janus source SDK.
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -62,6 +62,40 @@ fn receive<R>(rx: Receiver<std::io::Result<R>>, until: Instant) -> Result<R, Err
         .map_err(|_| Error::Unconfirmed("child stream failed"))
 }
 
+fn review_args(choices_json: &str, metric: &str, order: Order) -> Result<String, Error> {
+    let c = choices_json.trim();
+    if !c.starts_with('[') || !c.ends_with(']') || c.contains(['\n','\r']) {
+        return Err(Error::Invalid("expected one-line JSON alternatives array"));
+    }
+    Ok(format!("{c},{},{}",quote(metric),quote(order.name())))
+}
+fn approve_args(id: &str, index: u32, key: &str) -> Result<String, Error> {
+    if key.is_empty() { return Err(Error::Invalid("empty approval key")); }
+    Ok(format!("{},{index},{}",quote(id),quote(key)))
+}
+fn undo_args(id: &str, key: &str, parent: &str) -> Result<String, Error> {
+    if key.is_empty() || parent.is_empty() { return Err(Error::Invalid("missing reversal or approval key")); }
+    Ok(format!("{},{},{}",quote(id),quote(key),quote(parent)))
+}
+fn recover_args(id: &str, action: Action, key: &str) -> Result<String, Error> {
+    if key.is_empty() { return Err(Error::Invalid("empty recovery key")); }
+    Ok(format!("{},{},{}",quote(id),quote(action.name()),quote(key)))
+}
+fn request_text(op:&str,arguments:&str)->Result<String,Error>{
+    let request = format!("{{\"op\":{},\"args\":[{arguments}]}}\n", quote(op));
+    if request.len() > LIMIT { return Err(Error::Invalid("request exceeds 1 MiB")); }
+    Ok(request)
+}
+fn raw_result(rest:&str)->Result<String,Error>{
+        if let Some(value)=rest.strip_prefix("{\"result\":").and_then(|s|s.strip_suffix('}')){
+            if !value.is_empty(){return Ok(value.to_owned());}
+        }
+        if rest.starts_with("{\"error\":") && rest.ends_with('}') {return Err(Error::Remote(rest.to_owned()));}
+        Err(Error::Unconfirmed("unexpected response"))
+}
+mod resident;
+pub use resident::Resident;
+
 pub struct Client { launcher: PathBuf, target: PathBuf, owner: String }
 impl Client {
     pub fn new(launcher: impl AsRef<Path>, target: impl AsRef<Path>, owner: &str) -> Result<Self, Error> {
@@ -78,27 +112,19 @@ impl Client {
     /// The alternatives are an application-owned, trusted JSON array.
     /// The source SDK validates the complete JSON envelope and input shape.
     pub fn review(&self, choices_json: &str, metric: &str, order: Order) -> Result<String, Error> {
-        let c = choices_json.trim();
-        if !c.starts_with('[') || !c.ends_with(']') || c.contains(['\n','\r']) {
-            return Err(Error::Invalid("expected one-line JSON alternatives array"));
-        }
-        self.call("review", &format!("{c},{},{}", quote(metric), quote(order.name())))
+        self.call("review", &review_args(choices_json,metric,order)?)
     }
     pub fn approve_keyed(&self, id: &str, index: u32, key: &str) -> Result<String, Error> {
-        if key.is_empty() { return Err(Error::Invalid("empty approval key")); }
-        self.call("approveKeyed", &format!("{},{index},{}",quote(id),quote(key)))
+        self.call("approveKeyed", &approve_args(id,index,key)?)
     }
     pub fn undo_keyed(&self, id: &str, key: &str, parent: &str) -> Result<String, Error> {
-        if key.is_empty() || parent.is_empty() { return Err(Error::Invalid("missing reversal or approval key")); }
-        self.call("undoKeyed", &format!("{},{},{}",quote(id),quote(key),quote(parent)))
+        self.call("undoKeyed", &undo_args(id,key,parent)?)
     }
     pub fn recover(&self, id: &str, action: Action, key: &str) -> Result<String, Error> {
-        if key.is_empty() { return Err(Error::Invalid("empty recovery key")); }
-        self.call("recover", &format!("{},{},{}",quote(id),quote(action.name()),quote(key)))
+        self.call("recover", &recover_args(id,action,key)?)
     }
     fn call(&self, op: &str, arguments: &str) -> Result<String, Error> {
-        let request = format!("{{\"op\":{},\"args\":[{arguments}]}}\n", quote(op));
-        if request.len() > LIMIT { return Err(Error::Invalid("request exceeds 1 MiB")); }
+        let request=request_text(op,arguments)?;
         let until = Instant::now() + DEADLINE;
         let mut child = Command::new(&self.launcher).arg("stream").arg(&self.target).arg(&self.owner)
             .env_clear().env("PATH","/usr/bin:/bin").env("LANG","C.UTF-8")
@@ -126,11 +152,7 @@ impl Client {
         let text=String::from_utf8(bytes).map_err(|_|Error::Unconfirmed("non-UTF8 reply"))?;
         let rest=text.strip_prefix("{\"ready\":true}\n").and_then(|s|s.strip_suffix('\n')).filter(|s|!s.contains(['\n','\r']))
             .ok_or(Error::Unconfirmed("unexpected framing"))?;
-        if let Some(value)=rest.strip_prefix("{\"result\":").and_then(|s|s.strip_suffix('}')){
-            if !value.is_empty(){return Ok(value.to_owned());}
-        }
-        if rest.starts_with("{\"error\":") && rest.ends_with('}') {return Err(Error::Remote(rest.to_owned()));}
-        Err(Error::Unconfirmed("unexpected response"))
+        raw_result(rest)
     }
 }
 
