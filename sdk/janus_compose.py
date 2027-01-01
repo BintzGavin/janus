@@ -1,8 +1,17 @@
 """Compare native program edits, then commit exactly the chosen business delta."""
 from pathlib import Path
-from compose_sqlite import bind
-from compose_frontier import frontier
-from compose_model import freeze,evaluate,archive,load,replay,require,module,digest,quote,project,extend_frozen
+if __package__:
+    from .compose_sqlite import bind
+else:
+    from compose_sqlite import bind
+if __package__:
+    from .compose_frontier import frontier
+else:
+    from compose_frontier import frontier
+if __package__:
+    from .compose_model import freeze,evaluate,archive,load,replay,require,module,digest,quote,project,extend_frozen
+else:
+    from compose_model import freeze,evaluate,archive,load,replay,require,module,digest,quote,project,extend_frozen
 class Session:
     """Borrow one idle application connection. Caller owns the connection and its revision."""
     def __init__(self,db,app,*,owner=None,create=False,backend='janus'):

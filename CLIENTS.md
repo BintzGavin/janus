@@ -245,3 +245,26 @@ const receipt = session.recover(reviewId, 'adopt', originalApprovalKey)
 Supply the same owner, review ID, action and key from the original request. A different key or missing receipt is rejected. Recovery does not send another mutation. For an in-memory provider, history lasts only as long as that owner process; file and SQLite providers retain their receipts across process restarts. Registered `client(target)` recovery remains asynchronous.
 
 The test `python3 -BS qa/npm-source.py` builds the source tarball, checks its contents and notices, installs it offline into a fresh unrelated Node project and exercises the actual installed ESM API and symlinked CLI, both Compose profiles, registered Node/Python cross-client recovery and all three direct local providers. No optional native binaries or service socket are needed.
+
+
+## Install the Python source SDK
+
+Build and install the local wheel with the commands in the [README](README.md). Import from the package namespace instead of putting the SDK directory on `sys.path`.
+
+```python
+from swirlcreative_janus_source import janus
+from swirlcreative_janus_source.janus_compose import Session
+
+with janus.client(target) as client:
+    print(client.state())
+```
+
+`janus.bind_json` and `janus.bind_sqlite_document` are native in-process provider bindings, including keyed recovery. Compose's direct SQLite `Session` uses the same implementation as the source checkout, including worker-process comparisons. To run the source Compose CLI from an installed Python environment:
+
+```sh
+python -m swirlcreative_janus_source.janus_compose_cli start sqlite repairs
+```
+
+The wheel includes the JavaScript sibling modules so registered Node owners and JSON Compose use the same source protocol. Node 24 is required for these routes. The package does not modify the global import path or claim the unrelated top-level `janus` package name. It is distinct from the optional native socket-client wheel described in BRIDGE.md, and includes no compiled artifacts. Existing direct checkout scripts retain their original imports.
+
+Run `python3 -BS qa/python-source-package.py` with the local build tools already available. It builds and checks the wheel, installs it without an index into a fresh Python environment, uses installed Python and bundled Node clients for both registered app owners, exercises direct JSON and SQLite bindings, runs JSON Compose and parallel SQLite Compose against actual state, and confirms no collision with a pre-existing top-level module name. The qualification is on Linux rather than all platforms supported by an ordinary pure-Python wheel tag.

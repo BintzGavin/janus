@@ -1,8 +1,14 @@
 """Native proposal protocol adapter. The active project or service owns all receipts."""
 import json,sys,shutil
 from pathlib import Path
-from janus import client
-from janus_owner import check,raw
+if __package__:
+    from .janus import client
+else:
+    from janus import client
+if __package__:
+    from .janus_owner import check,raw
+else:
+    from janus_owner import check,raw
 
 def plan(h,owner,i,gate):
     check(type(i)is int and 0<=i<len(h['inputs']),'bad index')

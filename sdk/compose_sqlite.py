@@ -1,5 +1,11 @@
-from janus_service import bind_sqlite
-from compose_model import info,project,write,load,quote,schema,require
+if __package__:
+    from .janus_service import bind_sqlite
+else:
+    from janus_service import bind_sqlite
+if __package__:
+    from .compose_model import info,project,write,load,quote,schema,require
+else:
+    from compose_model import info,project,write,load,quote,schema,require
 
 class Adapter:
     def __init__(self,tables):self.tables=tables

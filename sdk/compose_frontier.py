@@ -1,5 +1,8 @@
 """Read-only Pareto analysis of metrics already stored in a verified review."""
-from compose_model import require,digest
+if __package__:
+    from .compose_model import require,digest
+else:
+    from compose_model import require,digest
 def frontier(bundle,id,objectives):
     require(type(objectives)is dict and 1<=len(objectives)<=8 and all(v in ('min','max') for v in objectives.values()),'expected 1–8 min/max objectives')
     rows=[]

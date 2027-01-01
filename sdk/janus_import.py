@@ -2,7 +2,10 @@
 import json,re,os,sqlite3,subprocess,tempfile,uuid
 from contextlib import closing
 from pathlib import Path
-from janus_owner import read,sha,check,digest,raw,callbacks
+if __package__:
+    from .janus_owner import read,sha,check,digest,raw,callbacks
+else:
+    from janus_owner import read,sha,check,digest,raw,callbacks
 
 def compact(v,sort=False):
     return json.dumps(v,sort_keys=sort,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()

@@ -1,7 +1,10 @@
 """Optional one-shot adapter for earlier native proposal readers. No commit method."""
 import json,sys
 from pathlib import Path
-import janus
+if __package__:
+    from . import janus
+else:
+    import janus
 
 def peek(project,owner,id,state,mode,body):
     req=json.loads(body)

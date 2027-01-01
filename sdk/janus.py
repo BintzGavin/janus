@@ -1,8 +1,17 @@
 """Public local client. Python SQLite runs in process. Node projects retain a serial client."""
 import json,os,subprocess,threading,sys
-import janus_owner as local
-from janus_owner import migrate
-from janus_import import import_recheck
+if __package__:
+    from . import janus_owner as local
+else:
+    import janus_owner as local
+if __package__:
+    from .janus_owner import migrate
+else:
+    from janus_owner import migrate
+if __package__:
+    from .janus_import import import_recheck
+else:
+    from janus_import import import_recheck
 from pathlib import Path
 PROTOCOL='janus.local/1'
 VERSION='0.2.0-rc.14'
@@ -19,7 +28,10 @@ def register(project,spec,seed):
 def history(project):
     with Project(project)as client:return client.history()
 
-from janus_service import Methods,bind_sqlite,listen,attach,ServiceLost
+if __package__:
+    from .janus_service import Methods,bind_sqlite,listen,attach,ServiceLost
+else:
+    from janus_service import Methods,bind_sqlite,listen,attach,ServiceLost
 
 class Project(Methods):
     def __init__(self,path,*,node=None):
@@ -101,7 +113,10 @@ def serve(c):
         emit(out)
 def cli(op=None,work=None,*args):
     if op in ('backup','restore','backup-check'):
-        from janus_backup import backup,restore
+        if __package__:
+            from .janus_backup import backup,restore
+        else:
+            from janus_backup import backup,restore
         local.check(work and len(args)in {'backup':(1,),'restore':(1,2),'backup-check':(0,1)}[op],
             'use backup PROJECT NEW_ARCHIVE, backup-check ARCHIVE [RECORD] or restore ARCHIVE NEW_PROJECT [RECORD]')
         if op=='backup':return emit(backup(work,*args))
@@ -109,17 +124,29 @@ def cli(op=None,work=None,*args):
         return emit(restore(work,*args))
     if op in ('app-enable','app-serve'):
         if work is None:raise ValueError('use app-enable SPEC or app-serve SPEC OWNER')
-        from janus_sidecar import run
+        if __package__:
+            from .janus_sidecar import run
+        else:
+            from janus_sidecar import run
         return run(op,work,*args)
     if op=='stream':
         if not work or len(args)!=1:raise ValueError('use janus stream TARGET EXPECTED_OWNER')
-        from janus_stream import stream
+        if __package__:
+            from .janus_stream import stream
+        else:
+            from janus_stream import stream
         return stream(work,args[0],client,emit)
     if op=='via':
-        from janus_service import invoke
+        if __package__:
+            from .janus_service import invoke
+        else:
+            from janus_service import invoke
         with client(work)as c:return emit(invoke(c,*args))
     if op=='connect':
-        from janus_service import command
+        if __package__:
+            from .janus_service import command
+        else:
+            from janus_service import command
         return emit(command(work,*args))
     if op in ('version','--version'):return emit(dict(protocol=PROTOCOL,version=VERSION))
     if op=='--help'or not work:
@@ -137,15 +164,24 @@ def cli(op=None,work=None,*args):
         emit(c._request('exportReview'if op=='export'else op,*args))
 # Lazy optional binding; ordinary CLI startup keeps its existing import path.
 def bind_json(path,app,**options):
-    from janus_document import bind_json as bind
+    if __package__:
+        from .janus_document import bind_json as bind
+    else:
+        from janus_document import bind_json as bind
     return bind(path,app,**options)
 
 def bind_sqlite_document(db,app,*,table,id,**options):
-    from janus_document import bind_sqlite_document as bind
+    if __package__:
+        from .janus_document import bind_sqlite_document as bind
+    else:
+        from janus_document import bind_sqlite_document as bind
     return bind(db,app,table=table,id=id,**options)
 
 def document_provider(storage,app,**options):
-    from janus_document import document_provider as bind
+    if __package__:
+        from .janus_document import document_provider as bind
+    else:
+        from janus_document import document_provider as bind
     return bind(storage,app,**options)
 
 if __name__=='__main__':

@@ -2,10 +2,20 @@
 import contextlib,json,os,sqlite3,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
-sys.path.insert(0,str(ROOT))
-from janus import VERSION
-from janus_compose import Session
-from compose_model import require,freeze,evaluate,quote,module,digest,epoch,encode,worker_count
+if not __package__:
+    sys.path.insert(0,str(ROOT))
+if __package__:
+    from .janus import VERSION
+else:
+    from janus import VERSION
+if __package__:
+    from .janus_compose import Session
+else:
+    from janus_compose import Session
+if __package__:
+    from .compose_model import require,freeze,evaluate,quote,module,digest,epoch,encode,worker_count
+else:
+    from compose_model import require,freeze,evaluate,quote,module,digest,epoch,encode,worker_count
 HELP="""Janus Compose   •   compare trusted policies on one local draft
   janus compose start json DIR       new energy project and first review
   janus compose start sqlite DIR     new repair project and first review

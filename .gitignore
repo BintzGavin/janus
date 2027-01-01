@@ -7,3 +7,6 @@ __pycache__/
 sdk/januspipe
 local/
 node_modules/
+/build/
+/dist/
+*.egg-info/

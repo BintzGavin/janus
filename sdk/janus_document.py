@@ -1,9 +1,18 @@
 """Application-owned JSON document provider, interoperable with Node's row format."""
 import copy,fcntl,inspect,json,os,re,stat,tempfile,uuid
 from pathlib import Path
-from janus_codec import _check as check,_num as num,_raw as raw,_hash as digest
-from janus_owner import card,result,status,changes
-from janus_service import Methods
+if __package__:
+    from .janus_codec import _check as check,_num as num,_raw as raw,_hash as digest
+else:
+    from janus_codec import _check as check,_num as num,_raw as raw,_hash as digest
+if __package__:
+    from .janus_owner import card,result,status,changes
+else:
+    from janus_owner import card,result,status,changes
+if __package__:
+    from .janus_service import Methods
+else:
+    from janus_service import Methods
 
 def object_(v):return type(v)is dict
 def token():return uuid.uuid4().hex

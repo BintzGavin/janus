@@ -59,6 +59,26 @@ npm install --offline --ignore-scripts --no-audit --no-fund \
 
 Then use `import {bindJson, bindSqliteDocument, client} from '@swirlcreative/janus'` in an ESM module. The adjacent TypeScript declarations are included. The source package has no npm runtime dependencies or install scripts; the optional LevelDB route still needs a separately installed compatible driver. This is a local private package manifest, not a registry release. See the [JavaScript client guide](CLIENTS.md) and the [offline package install check](qa/npm-source.py).
 
+## Install the Python SDK into an existing project
+
+The pure-source wheel has a distinct local distribution name, `swirlcreative-janus-source`, and an isolated import namespace. With Python 3.12+, pip, setuptools 77+ and wheel already installed, build without contacting an index:
+
+```sh
+# In the cloned repository:
+OUT=$(mktemp -d)
+python3 -m pip wheel --no-index --no-deps --no-build-isolation --wheel-dir "$OUT" .
+
+# In your application's Python environment:
+python -m pip install --no-index --no-deps "$OUT"/swirlcreative_janus_source-0.2.0rc14-*.whl
+```
+
+```python
+from swirlcreative_janus_source import janus
+print(janus.VERSION)
+```
+
+Native Python document and SQLite applications run directly in-process. The bundled JavaScript sources and Node 24 on PATH support registered JavaScript owners and JSON Compose. The wheel is local source packaging for Linux, not a published registry package or portable native binary. Existing source-checkout imports still work. See [the installed Python client](CLIENTS.md#install-the-python-source-sdk) and [fresh-environment qualification](qa/python-source-package.py).
+
 ## Source and releases
 
 This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. To compile the C11-compatible client yourself, see [Building the native client](BRIDGE.md). The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.

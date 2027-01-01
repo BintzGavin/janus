@@ -1,7 +1,10 @@
 """Opt-in native proposal client bridge, scoped to ONE Python-owned SQLite review."""
 import contextlib,json,sys
 from pathlib import Path
-from janus_owner import Owner,check,raw,read
+if __package__:
+    from .janus_owner import Owner,check,raw,read
+else:
+    from janus_owner import Owner,check,raw,read
 
 def handle(project,owner,id,state,mode,body):
     root=Path(project)

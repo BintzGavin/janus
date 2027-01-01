@@ -1,7 +1,10 @@
 """Native Python callbacks over one local SQLite owner. No Node dependency on a Python project."""
 import hashlib,json,os,sqlite3,uuid,types,copy,shutil,contextlib,subprocess
 from pathlib import Path
-from janus_codec import _num as num,_hash as digest,_raw as raw,_check as check,MAX
+if __package__:
+    from .janus_codec import _num as num,_hash as digest,_raw as raw,_check as check,MAX
+else:
+    from janus_codec import _num as num,_hash as digest,_raw as raw,_check as check,MAX
 
 def read(p):return json.loads(Path(p).read_bytes())
 def sha(b):return hashlib.sha256(b).hexdigest()

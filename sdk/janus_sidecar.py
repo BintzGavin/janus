@@ -1,8 +1,14 @@
 """Explicit app opt-in. A sidecar borrows the cooperating application's declared storage."""
 import asyncio,contextlib,importlib.util,json,os,signal,sqlite3
 from pathlib import Path
-from janus_owner import check,read
-from janus_service import bind_sqlite,listen
+if __package__:
+    from .janus_owner import check,read
+else:
+    from janus_owner import check,read
+if __package__:
+    from .janus_service import bind_sqlite,listen
+else:
+    from janus_service import bind_sqlite,listen
 
 def run(action,path,*args):
     create=action=='app-enable'

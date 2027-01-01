@@ -2,7 +2,10 @@
 import json,os,fcntl,sqlite3,zipfile,tempfile,shutil,hashlib
 from pathlib import Path
 from contextlib import closing
-from janus_owner import read,check,sha,binding,digest,conn
+if __package__:
+    from .janus_owner import read,check,sha,binding,digest,conn
+else:
+    from janus_owner import read,check,sha,binding,digest,conn
 FORMAT='janus.backup/1'
 
 def members(identity):

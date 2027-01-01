@@ -1,7 +1,10 @@
 """Cooperating local owners. Import network libraries only when requested."""
 import json,os,uuid
 from pathlib import Path
-from janus_owner import Owner,check,digest,binding,raw
+if __package__:
+    from .janus_owner import Owner,check,digest,binding,raw
+else:
+    from janus_owner import Owner,check,digest,binding,raw
 
 class Methods:
     def state(self):return self._request('state')

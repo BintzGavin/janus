@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "swirlcreative-janus-source"
+version = "0.2.0rc14"
+description = "Application-owned execution comparisons and decision receipts"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "sdk/NOTICE.md"]
+dependencies = []
+classifiers = ["Operating System :: POSIX :: Linux", "Programming Language :: Python :: 3"]
+
+[tool.setuptools]
+packages = ["swirlcreative_janus_source"]
+package-dir = {swirlcreative_janus_source = "sdk"}
+include-package-data = false
+
+[tool.setuptools.package-data]
+swirlcreative_janus_source = ["*.mjs", "*.json", "*.d.mts", "NOTICE.md"]
