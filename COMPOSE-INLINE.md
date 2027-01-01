@@ -63,3 +63,32 @@ Use `policySources` for direct source. The existing suffix-array form and the ex
 There is no new evidence schema or evaluator. Identical direct and file plans, with identical declaration/route order, state, runtime and exact module text, produce identical canonical evidence and pins. The evaluator file remains byte-identical. An existing file-generated review can reopen, replay and extend through the direct API; a prior compatible controller can reopen and replay the resulting direct-source review. Review IDs remain separate decisions owned by their own session. Compare/extend still require trusted deterministic, self-contained JavaScript modules; this interface does not sandbox generated code, grant execution authority, or make arbitrary code safe. Normal storage and receipt writes are unchanged.
 
 Run `node qa/compose-inline.mjs [previous-source-directory]`. The independent fulfillment oracle checks file/direct parity, source edits and route reuse, direct extension, caller-input isolation, explicit approval/reversal, and invalid-input refusal across five storage models. With an exact previous source checkout, it also exercises genuine old stored-review replay and old/new extension/receipt interoperability. The fixture writes five baseline plan/module files (1,350 bytes) and one extension source file (296 bytes); direct input writes zero plan/module files and works after source deletion. This counts actual file writes for the fixture, not token savings, total runtime memory, network payload, or storage-journal writes. The test reports serialized direct-object bytes separately.
+
+## Run a comparison off the Node.js event loop
+
+For a compute-heavy, trusted policy, use a worker thread to keep the main
+Node.js event loop responsive. The default remains inline execution.
+
+```js
+const review = await s.compare(plan, { worker: true, timeoutMs: 30_000 });
+```
+
+The worker receives detached comparison inputs only. It cannot write through
+the application's storage provider or approve a proposal. The session checks
+the state and evidence as usual before it publishes the review. The parent schedules a best-effort deadline for evaluation. It does not
+apply to source loading, storage operations, or a whole scenario batch.
+
+For independent scenarios, evaluate up to four concurrently:
+
+```js
+const report = await compareScenarios(plan, cases, { workers: 2, timeoutMs: 30_000 });
+```
+
+Scenario ordering and evidence pins are the same as inline execution. The
+worker budget is at most four active worker threads per SDK module instance
+and a deadline from 1 to 120,000 milliseconds per evaluation. Set
+`workers: 0` to use inline execution. Use one to four workers for costly
+independent cases; for tiny comparisons, startup and copying can cost more
+than running inline. These workers execute trusted deterministic policy
+source with application privileges. They are not a security sandbox or a
+hard memory quota.

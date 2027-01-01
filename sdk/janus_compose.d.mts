@@ -196,7 +196,7 @@ export interface AsyncDocumentStorage<
 }
 
 interface Evaluation<S extends RevisionState, K extends string, W extends WritableField<S>> {
-  compare(plan: string | InlinePlan<K, W>, options?: { reuse?: boolean }): Promise<Review<K>>
+  compare(plan: string | InlinePlan<K, W>, options?: { reuse?: boolean; worker?: boolean; timeoutMs?: number }): Promise<Review<K>>
   extend(id: string, index: number, suffixes: ExtensionRequest): Promise<ExtendedReview<K>>
   /** Saved policy sources are trusted executable JavaScript. Both an independently
    * retained pin and synchronous application compatibility check are required.
@@ -305,7 +305,7 @@ export function compareScenarios<
   S extends RevisionState=DocumentState,
   K extends string=string,
   W extends WritableField<S>=WritableField<S>
->(plan:string|InlinePlan<K,W>,cases:readonly ScenarioCase<S>[]):Promise<ScenarioReport<S,K,W>>
+>(plan:string|InlinePlan<K,W>,cases:readonly ScenarioCase<S>[],options?:{workers?:number;timeoutMs?:number}):Promise<ScenarioReport<S,K,W>>
 
 export function executableDocumentStore<S extends RevisionState = DocumentState, R extends DocumentPair<S> = DocumentPair<S>>(executable:string,args?:readonly string[],options?:{timeoutMs?:number}):AsyncDocumentStorage<S,R>
 

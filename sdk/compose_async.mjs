@@ -3,6 +3,7 @@ import {evaluate,need,digest,canonical,apply,offers,plain} from './compose_engin
 import {planSource,extendInput,snapshotPlan,snapshotExtension} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
 import {composeSnapshot} from './compose_snapshot.mjs'
+import {evaluateOffThread,workerDeadline} from './compose_worker.mjs'
 
 // Distinct async API; existing synchronous controllers and file session
 // remain unchanged. One outstanding operation per owner handle.
@@ -52,11 +53,13 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     update:edit=>exclusive(()=>c.update(edit)),
     close(){need(!busy,'session busy');if(!closed){closed=true;c.close()}},
     recover:(id,action,key)=>exclusive(()=>recover(id,action,key)),
-    compare:(plan,{reuse=true}={})=>exclusive(async()=>{
+    compare:(plan,{reuse=true,worker=false,timeoutMs=30000}={})=>exclusive(async()=>{
+      need(typeof worker==='boolean','worker must be boolean');if(worker)workerDeadline(timeoutMs)
       const input=snapshotPlan(plan)
       const snapshot=reuse?await c[composeSnapshot]():{state:await c.state(),latest:null}
       const spec=planSource(input,snapshot.state)
-      const {bundle,reused,execution}=await evaluate(spec,snapshot.latest?checkedInspect(snapshot.latest).bundle:null)
+      const previous=snapshot.latest?checkedInspect(snapshot.latest).bundle:null
+      const {bundle,reused,execution}=await (worker?evaluateOffThread(spec,previous,timeoutMs):evaluate(spec,previous))
       return {...await review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
     }),
     compareArchived:(evidence,{expectedPin,compatible}={})=>exclusive(async()=>{

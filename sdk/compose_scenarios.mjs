@@ -3,6 +3,7 @@
 import {canonical,digest,evaluate,need,offers,plain} from './compose_engine.mjs'
 import {planSource,snapshotPlan} from './compose_sources.mjs'
 import {raw,num} from './jh1.mjs'
+import {evaluateConcurrent,workerDeadline} from './compose_worker.mjs'
 const MAX_CASES=16, MAX_STATES=512*1024, MAX_REPORT=4*1024*1024, MAX_REVIEW=240000
 const caseName=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(s)
 function snapshotCases(input){
@@ -18,7 +19,8 @@ function snapshotCases(input){
   })
 }
 function relation(value,baseline,order){return value===baseline?'equal':(order==='min'?value<baseline:value>baseline)?'better':'worse'}
-export async function compareScenarios(plan,input){
+export async function compareScenarios(plan,input,{workers=0,timeoutMs=30000}={}){
+  need(Number.isInteger(workers)&&workers>=0&&workers<=4,'expected 0–4 scenario workers');if(workers)workerDeadline(timeoutMs)
   // Freeze score/policy source and caller-owned state before the first await.
   const cases=snapshotCases(input), spec=planSource(snapshotPlan(plan),cases[0].state)
   const {base:omit,...common}=spec
@@ -26,8 +28,9 @@ export async function compareScenarios(plan,input){
   for(const c of cases)need(Object.hasOwn(c.state,common.write),'scenario missing writable field')
   const planPin=digest(common), evaluated=[]
   let bytes=0
-  for(const {id,state} of cases){
-    const {bundle}=await evaluate({...structuredClone(common),base:state})
+  const results=workers?await evaluateConcurrent(cases.map(({state})=>({...structuredClone(common),base:state})),workers,timeoutMs):null
+  for(const [index,{id,state}] of cases.entries()){
+    const {bundle}=results?results[index]:await evaluate({...structuredClone(common),base:state})
     const pin=digest(bundle), quotes=offers(bundle)
     // Exact ordinary review input limit; each case is standard portable evidence.
     const inputs=bundle.variants.map((_,index)=>({pin,index}));inputs[0].bundle=bundle
