@@ -581,3 +581,12 @@ Import `ExecutableDocumentStore` from
 awaitable Python document provider or saved Node Compose decision consumer
 to a trusted application executable. See the
 [executable consumer example and wire boundaries](ASYNC-DOCUMENT.md#application-executable-storage-consumers-in-python).
+
+### Awaitable HTTP storage consumer (Python)
+
+Import `HttpDocumentStore` from
+`swirlcreative_janus_source.janus_http_store` to connect an awaitable
+document provider or saved Node Compose decision consumer to a trusted
+application endpoint. For direct verified HTTPS, explicit headers, framing,
+deadline and recovery semantics, see
+[the Python HTTP storage consumer](ASYNC-DOCUMENT.md#application-http-storage-consumers-in-python).

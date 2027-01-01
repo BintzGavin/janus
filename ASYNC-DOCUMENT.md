@@ -447,3 +447,59 @@ Run `python3 -BS qa/python-executable-storage.py` with Python 3.12 and Node
 separate processes, explicit saved nonwinner, stale/CAS rejection, rollback,
 committed lost/partial/cancelled acknowledgement, original recovery and
 undo, and actual deadline/cancellation child cleanup.
+
+## Application HTTP storage consumers in Python
+
+The awaitable Python SDK can connect directly to the same explicitly
+configured application storage endpoint as Node:
+
+```python
+from swirlcreative_janus_source.janus_http_store import HttpDocumentStore
+from swirlcreative_janus_source.compose_async_document_client import async_compose_document_client
+
+storage = HttpDocumentStore(
+    "https://application.example/internal/janus-storage",
+    headers={"authorization": f"Bearer {app_storage_token}"},
+    timeout_ms=5000,
+)
+session = await async_compose_document_client(storage, owner=original_owner)
+# Inspect and choose an existing saved eligible decision; recover with original key after uncertainty.
+```
+
+Use the same adapter with the ordinary awaitable Python document provider.
+The saved-decision client does not execute the original JavaScript policy.
+The endpoint owns its transaction, state/journal CAS and authentication.
+
+The adapter uses direct HTTP/1.1 POST, verified HTTPS with the Python system
+trust store, or literal loopback HTTP only. For a trusted private CA use an
+explicit absolute `ca_file` path; host/certificate verification remains
+enabled. Use an ASCII URL with any necessary percent encoding, no URL
+credentials or fragment. Explicit headers are snapshotted; transport framing
+and media type are owned by the adapter. No redirect, proxy discovery,
+implicit credentials, decompression or retry. The response must be HTTP 200,
+`application/x-ndjson`, with exactly one complete bounded result frame.
+Fixed-length and plain chunked responses are supported. Chunk sizes must
+be ASCII hexadecimal with exact CRLF after the size, after each data
+chunk and the final zero chunk. Chunk extensions and trailers are not
+supported. Conflicting/incomplete HTTP framing, malformed UTF-8, duplicate keys,
+unsafe/nonfinite numbers and sign-sensitive negative zero are refused.
+Use strings for sign-sensitive or wider opaque identities. Requests and
+identity-encoded response bodies are capped at 8 MiB including LF. An HTTP
+status alone is never a receipt; commit acknowledgement must be a boolean.
+
+The 1–60,000 ms deadline (default five seconds) covers the exchange, including
+headers and body. A worker supervises the direct socket, which is shut down
+on deadline or cancellation. System DNS resolution, executor scheduling
+and final cleanup can outlive that wait; an expired queued or resolving
+request does not issue a subsequent POST. Cancellation cannot reverse a
+committed server transaction. On ambiguous mutation, the existing provider
+quarantines writes; retain original owner/review/action/key and recover
+before sending another mutation. Never enable intermediary automatic POST
+retries. This is a trusted application endpoint adapter, not a generic
+URL fetcher, public service, authentication system or distributed transaction.
+
+Run `python3 -BS qa/python-http-storage.py` for the local normalized workshop
+booking fixture, a real independent Node comparison and Python saved
+decision client, lost/cancelled postcommit response recovery, TLS trust/host
+refusal and slow or truncated HTTP response controls. No external HTTPS
+deployment is exercised.
