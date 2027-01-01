@@ -1,8 +1,8 @@
-// One native document and one ordinary RC14 review. Input zero keeps the replay material.
+// One native document and one ordinary review. Input zero keeps the replay material.
 import {bindJson,memoryProvider,documentProvider,version,protocol} from './janus.mjs'
 import {apply,digest,need,offers,plain} from './compose_engine.mjs'
 function bindProvider(open){
-  need(version==='0.2.0-rc.14'&&protocol==='janus.local/1','expected RC14')
+  need(version==='0.2.0-rc.15'&&protocol==='janus.local/1','expected RC15')
   let active
   function prepare(bundle,index){
     const pin=digest(bundle)

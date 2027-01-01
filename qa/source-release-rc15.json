@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "version": "0.2.0-rc.15",
+  "scope": "Linux x86-64 source release, offline local npm/Python packages and Rust path/native source clients; historical full RC14 private installer unchanged",
+  "prior_source_commit": "1517ef1043c55009bdc6594d702fffaf223eb571",
+  "source_date_epoch": 1798761600,
+  "evaluator_sha256": "4b7b1a5e3efb66f7776647af5e19153c8ca0b00937eea675c66775e6412a8812",
+  "changed_source": {
+    "package.json": {
+      "prior_sha256": "d9cd3e9896998238b58e720711c345eed3644a02152049e656aca05ded52127a",
+      "release_sha256": "02285aee7f01b9b308e83c41de9ef3c4073e0939d0a1f6361c7d0fd878249b50"
+    },
+    "pyproject.toml": {
+      "prior_sha256": "037558be382095b6678f81a674b2429922a4c6547e48e9c35afe47aa68e4dea9",
+      "release_sha256": "4be77e885d6937b4ac06462b2f22ca02ae679a3349d223a915e7aba0b798bd78"
+    },
+    "sdk/janus.mjs": {
+      "prior_sha256": "4fe137e4711c6bac76a2a5b5ce447f575694833f36809289afd0bef97d1e58bf",
+      "release_sha256": "bb56dd1cb4a65213ae344132b76caa406479319aa5a791c85f632317d828dd85"
+    },
+    "sdk/janus.py": {
+      "prior_sha256": "17d2fa7d2b1598a25ae4592bada035e987bdab173a074c424f60907066e0b5ca",
+      "release_sha256": "bd535df7ab6709bc895fa25165121092d44988928819f050297def95b15e1296"
+    },
+    "sdk/janus.d.mts": {
+      "prior_sha256": "2ee0341284c9449c7d8b84edb0f8ba0aa0037fa4cc7716b1dd99d8e982940278",
+      "release_sha256": "1f6b2e3f7f64d0aa8ebff1539d2761d90c2a5ba92d8e308b662758ff57e34015"
+    },
+    "sdk/compose_document.mjs": {
+      "prior_sha256": "76501a7830f174ff5c527089ffac2ced68aef5cfcc6bec4c15691f204e16436a",
+      "release_sha256": "71cb99daea014cc68eb9ac24d8643814fd83848e5b7275fb79c854c24854e9a9"
+    },
+    "sdk/rust/Cargo.toml": {
+      "prior_sha256": "2cbce34d8bfa73cdfb81c61845bd4f18b0ee43d3a6566e89b7504fe483a95a25",
+      "release_sha256": "5b01fb7f9e6ab9053560b49e7b5808cdb08c3279aa0b8f700ed7f767f08cf7ef"
+    },
+    "sdk/rust/Cargo.lock": {
+      "prior_sha256": "9c94cda9c06e6e623306924370a924172947301919d75d6fca7cf5eb2b40c54b",
+      "release_sha256": "42840dc4e2b592e32439abfaf75a701ea69115c1a9b628a2a9c272adcb0ce276"
+    },
+    "sdk/rust/typed/Cargo.toml": {
+      "prior_sha256": "27bcbdb6aedfee74bccd4d16cc3ff9b54b25c9db9102bc246e6d4a56cb270de5",
+      "release_sha256": "f7e126aa40d85d64dea1bce986e86c65c55fb77a58f377936388a21da846b09b"
+    },
+    "sdk/rust/typed/Cargo.lock": {
+      "prior_sha256": "04e0963d97b1338c4f7c745be842e7eb1ae62350863fc002bda1cb16712526eb",
+      "release_sha256": "8de27d844ed28cd381b28cf3cf23d5b04b32190a408d8967f3a474d9b043fe25"
+    },
+    "keys/engine.mjs": {
+      "prior_sha256": "4a7f89da21a415c127b3f0ff3084b262be61fc3439a7b81775596aa7bfaa7b55",
+      "release_sha256": "7e074e931915a52a8ea5b692d814ccf12b2c10e392a00d02e2a83a49c799e6c0"
+    },
+    "keys/compose/branches.mjs": {
+      "prior_sha256": "7b2ce8d4a73dfd7f0fbe79c3d4124a0e8d44193f402d1abb4d17166a6a5d2e44",
+      "release_sha256": "023380403a0a783006aee25662b77f6766af4f4b605b4f529efb61979a6e181e"
+    },
+    "qa/npm-source.py": {
+      "prior_sha256": "8fc3cc928d96085c696a300f890569a7d003f6b8d4eeb381d9db2a78bf484d7e",
+      "release_sha256": "4633b7cd09a6f6b40896ed8bdb90a2587df6846157c9efe75f98f2a06616420f"
+    },
+    "qa/python-source-package.py": {
+      "prior_sha256": "cc66b813b9086b9d4a12f238d8fa842e9b2e6733954a800adc339318b6b306c1",
+      "release_sha256": "df67abf8143a41806d8a66a0beb92f9c2df6bfda2c167f237a2abb9f59a6e337"
+    },
+    "qa/compose-types.mts": {
+      "prior_sha256": "6a4676a973767bbbf0ee592fee5ffaa35672b05da2c778f84c71aae928ac5657",
+      "release_sha256": "b6beb90721c38d16e390b214e83d928a32f90b7251d32ea866d9ef8120558fdb"
+    },
+    "qa/python-cross-compose-package.py": {
+      "prior_sha256": "15a54a66debcff13267766885d3304a4a6810d1b7e53ba6162667b9066efd734",
+      "release_sha256": "0528b69e359c9cef702b351b0d9ceabe3c0e3e4e4a12c9d7657b25b7e30c82d3"
+    },
+    "README.md": {
+      "prior_sha256": "44fa406c5e86a41f2fddfdd7ba4eed38ec009087191a19bac1d36c8ee93aa6f2",
+      "release_sha256": "62505acff9705530885ee75e251d695c334808a834b1080835779f6c00f646bd"
+    },
+    "CLIENTS.md": {
+      "prior_sha256": "45ca28a50dd6e8c6e907be2e9f166238d4b3597ede2f51ec05728cd580c33bf2",
+      "release_sha256": "9054c980eb6b733434288552056b50fb3d615e6f593e765fa87889e6abc08f62"
+    },
+    "ASYNC-DOCUMENT.md": {
+      "prior_sha256": "fd8250f089244fbb5ef1a65113965012c267aa9d38653a743aab6238204cda87",
+      "release_sha256": "32e4f25b4a462441067faf70edf36bc0e830fd543cfa6ae6cdefca7c449376e3"
+    },
+    "KEYS.md": {
+      "prior_sha256": "fa23a63540831735db3071538c840eb2a914cfcf3dea79a41a10df6aed923c3f",
+      "release_sha256": "b6e87ed676503ab44eb4467d7d17560c47d9cb73c8ab7ea962cb02b2fd79f944"
+    },
+    "PEER.md": {
+      "prior_sha256": "970c19194099fca642722a83a8fe5df8d5ea551ea3991c18dca8e2f348818967",
+      "release_sha256": "6e40e24c817b28e11d5e09b6f791a92304e3587e1ccf3eeccbc5d7637eb57061"
+    },
+    "COMPOSE.md": {
+      "prior_sha256": "410ea75200615d692b7905b5e8c6e409b75103526f152c839e49a003d499de2c",
+      "release_sha256": "f2826ed4c6edb48686424e43371ab86b386a79978024976152538ff67b024e52"
+    }
+  },
+  "packages": {
+    "swirlcreative-janus-0.2.0-rc.15.tgz": {
+      "bytes": 130351,
+      "sha256": "2775e78cebab8fe4a4cacaa57dc75b47c162c5b005d1781824ce523ed4fb76b4"
+    },
+    "swirlcreative_janus_source-0.2.0rc15-py3-none-any.whl": {
+      "bytes": 119104,
+      "sha256": "451feb548fed157e71212d479b0ebf5c824d49f3147b5c22abac15db0fff3689"
+    }
+  },
+  "qualification": {
+    "async-document": "pass",
+    "blood-resident": "pass",
+    "compose-async": "pass",
+    "compose-document": "pass",
+    "compose-inline": "pass",
+    "compose-js-scenarios": "pass",
+    "compose-portable": "pass",
+    "compose-python-scenarios": "pass",
+    "cross-client": "pass",
+    "cross-python-compose": "pass",
+    "intents": "pass",
+    "native-typed": "pass",
+    "npm-source": "pass",
+    "portal-resident": "pass",
+    "rust-resident": "pass",
+    "rust-source": "pass",
+    "rust-typed": "pass",
+    "source-smoke": "pass",
+    "ts-installed": "pass",
+    "wheel-cross-compose": "pass",
+    "wheel-source": "pass",
+    "wheel-source-py313": "pass"
+  },
+  "latest_installed_wheel_proofs": {
+    "installed-async-document-provider.log": "5c62d3873071cc4449c7c0a4384b6a0e3fcdd24773cfff1bbda586fba0a3f39e",
+    "installed-compose-scenarios.log": "e51a8b7d686df342eeffc8da48af0eed09450cf5b68da01801c2f8fa62595e4a",
+    "installed-decision-intents.log": "5a20a56b84221869fc4ee4f257276acc619fe02248886bb26e9b523ac0677968"
+  },
+  "toolchains": {
+    "node": "v24.24.0",
+    "python": "Python 3.12.16",
+    "python_alternate": "Python 3.13.5",
+    "rust": "1.88.0",
+    "typescript": "5.9.3",
+    "portal": "1.22.0-rc.28",
+    "blood": "0.0.30",
+    "clang": "19.1.7"
+  },
+  "excluded": [
+    "RC15 full binary installer or registry release",
+    "fresh optional C native socket or LevelDB/Peer transport qualification",
+    "external database driver, distributed transaction, untrusted policy sandbox",
+    "arbitrary performance or production readiness guarantee"
+  ]
+}

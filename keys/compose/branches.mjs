@@ -86,7 +86,7 @@ export async function evaluate(spec,revision,read,prior){
   const pin=digest(bundle)
   const inputs=variants.map((_,index)=>({pin,index}))
   inputs[0].bundle=bundle
-  need(raw(inputs).length<=240000,'too much evidence for RC14')
+  need(raw(inputs).length<=240000,'too much evidence')
   const quotes=variants.map(v=>({...v.quote,effect:hash(v.changes)}))
   const winner=quotes.map((_,i)=>i).filter(i=>quotes[i].ok).sort((a,b)=>
     (quotes[a][spec.metric]-quotes[b][spec.metric])*(spec.order==='min'?1:-1))[0]??null

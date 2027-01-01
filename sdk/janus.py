@@ -14,7 +14,7 @@ else:
     from janus_import import import_recheck
 from pathlib import Path
 PROTOCOL='janus.local/1'
-VERSION='0.2.0-rc.14'
+VERSION='0.2.0-rc.15'
 CMD=['node','--disable-warning=ExperimentalWarning',str(Path(__file__).resolve().with_name('cli.mjs'))]
 
 def register(project,spec,seed):

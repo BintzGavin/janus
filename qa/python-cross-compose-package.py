@@ -9,9 +9,9 @@ def main():
  with tempfile.TemporaryDirectory()as tmp:
   d=pathlib.Path(tmp);src=d/'source';src.mkdir();(src/'sdk').mkdir()
   out=d/'dist';out.mkdir();consumer=d/'consumer';consumer.mkdir()
-  for n in ('pyproject.toml','README.md','LICENSE','NOTICE'):shutil.copyfile(ROOT/n,src/n)
+  for n in ('pyproject.toml','README.md','LICENSE','NOTICE','RESIDENT-STDIO.md'):shutil.copyfile(ROOT/n,src/n)
   for p in (ROOT/'sdk').iterdir():
-   if p.is_file()and p.suffix in ('.py','.mjs','.json','.mts','.md'):shutil.copyfile(p,src/'sdk'/p.name)
+   if p.is_file()and p.suffix in ('.py','.mjs','.json','.mts','.md','.portal'):shutil.copyfile(p,src/'sdk'/p.name)
   run([sys.executable,'-m','pip','wheel','--no-index','--no-deps','--no-build-isolation','--wheel-dir',out,src],d)
   wheel,=out.glob('*.whl')
   with zipfile.ZipFile(wheel)as z:

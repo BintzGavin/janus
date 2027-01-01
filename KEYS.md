@@ -36,11 +36,12 @@ For an existing open application-owned handle, import `driver` and `open` from `
 
 The native behavioral regression check from the source checkout is `node keys/compose-checks.mjs` with the pinned driver. It checks snapshot isolation, stale approval/reversal, policy reuse against a fresh result and recovery after a process exits following a synchronized batch before replying.
 
-## Run the shipping example (installed release kit)
+## Run the shipping example (historical RC14 installed release kit)
 
 From the extracted JanusLocal directory after installing to local, set CLASSIC_LEVEL to the existing absolute directory containing the driver's package.json.
 
 ```sh
+# Historical private RC14 binary kit only.
 rc=janus-0.2.0-rc.14.pyz
 python3 -BS "$rc" keys local "$CLASSIC_LEVEL"
 node examples/keys/shipping.mjs local/current "$CLASSIC_LEVEL"
@@ -70,6 +71,6 @@ Route ordinary writes through `await owner.update(get => changes)`. A raw databa
 
 Use the standard client with a pinned socket target. Call review, then resume after any app edit. Save the decision ID, chosen index and unique approval key before an explicit approveKeyed. If the reply is lost, stop writes, reopen the same owner and use recover to look up the original receipt. Never resend to discover the outcome. Undo requires separate authorization, a fresh key, the original approval key and an unchanged revision. Close clients, then await service.close(), owner.close() and db.close().
 
-## Upgrade and rollback
+## Historical RC13/RC14 kit upgrade and rollback
 
 RC14 can reopen the original Keys 1 store with its saved owner and rules. Stop all processes before switching software. Preserve the closed LevelDB directory, contract, rule source, owner record and request journal as one recovery set. The SDK project backup tool does not cover this database. The RC13 slot needs Keys enabled and the same pinned driver for service after rollback. Verify the owner before resuming. A software switch never compensates a decision. No power-loss, network, distributed or external delivery guarantee is provided.

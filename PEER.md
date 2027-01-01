@@ -4,9 +4,9 @@ Use Peer when a cooperating Node application needs to let one client prepare alt
 
 **Use synthetic data on one trusted Linux x86-64 host.** Peer binds only to IPv4 loopback. It provides no remote service, security certification, key management or isolation between processes sharing credentials. All enrolled roles see the same application data, including decision inputs, exposed state, saved request keys and receipts.
 
-## Try it
+## Try it (historical RC14 installed release kit)
 
-From the extracted JanusLocal folder after installing RC14 to local, run the following with Node 24.22.3, Python 3.12 and the existing OpenSSL CLI. The example used OpenSSL 3.5.7.
+Historical private RC14 binary kit: from the extracted JanusLocal folder after installing RC14 to local, run the following with Node 24.22.3, Python 3.12 and the existing OpenSSL CLI. The example used OpenSSL 3.5.7.
 
 ```sh
 python3 -BS janus-0.2.0-rc.14.pyz peer local
@@ -28,7 +28,7 @@ const endpoint = await serve(provider, serverIdentity, [
 ])
 ```
 
-Use a cooperating RC14 Node provider. See `examples/peer/demo.mjs` for JSON storage. Record the original provider owner separately at enrollment. Only the assigned port needs to change on restart. Do not run a second route to the same provider unless it enforces its own access policy. Peer restrictions cover this listener alone.
+For this historical installed-kit example, use its cooperating RC14 Node provider. See `examples/peer/demo.mjs` for JSON storage. Record the original provider owner separately at enrollment. Only the assigned port needs to change on restart. Do not run a second route to the same provider unless it enforces its own access policy. Peer restrictions cover this listener alone.
 
 ```js
 import {connect} from './local/current/peer/loop.mjs'

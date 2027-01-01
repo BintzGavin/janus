@@ -288,7 +288,7 @@ Use None for previous_id on the first Python comparison. Both sessions expose ev
 
 Stop writers and reconcile outstanding requests. Keep the complete application database or JSON file with all metadata, project descriptor, owner record, plan, app and policy files together in a protected backup. Use the application's consistent backup procedure. The registered-project backup command does not cover Compose. Preserve the lock inode while an owner is active.
 
-RC13 has no integrated Compose command. Pause Compose activity during software rollback. Return to the verified RC14 slot or reinstall that exact candidate, check the original owner and recover by key before continuing. Uninstall moves software only. It never retires the application's review history, rolls back drafts or removes metadata.
+Historical private RC14 kit rollback: RC13 has no integrated Compose command. Pause Compose activity during software rollback. Return to the verified RC14 slot or reinstall that exact candidate, check the original owner and recover by key before continuing. Uninstall moves software only. It never retires the application's review history, rolls back drafts or removes metadata.
 
 ## Compare a policy across multiple workload scenarios
 

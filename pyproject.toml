@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "swirlcreative-janus-source"
-version = "0.2.0rc14"
+version = "0.2.0rc15"
 description = "Application-owned execution comparisons and decision receipts"
 readme = "README.md"
 requires-python = ">=3.12"

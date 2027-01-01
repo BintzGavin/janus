@@ -23,7 +23,7 @@ function must(ok: unknown, message: string): asserts ok {
 export async function exercise(
   plan: string, file: string, db: SQLiteDocumentConnection, removeSources: () => void
 ): Promise<void> {
-  must(version === '0.2.0-rc.14', 'root package export')
+  must(version === '0.2.0-rc.15', 'root package export')
   const initial: SourceState = { revision: 0, stock: 10, tag: 'source' }
   const target: RecipientState = { revision: 4, stock: 20, site: 'warehouse' }
   const source: SourceSession = memorySession<SourceState, Metric, 'stock'>(initial)

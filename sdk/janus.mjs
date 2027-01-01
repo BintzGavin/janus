@@ -9,7 +9,7 @@ export function register(project,spec,seed){
   const s=typeof spec==='string'?read(spec):spec
   return s.app.endsWith('.py')?python.register(project,spec,seed):registerNode(project,spec,seed)
 }
-export const version='0.2.0-rc.14', protocol='janus.local/1'
+export const version='0.2.0-rc.15', protocol='janus.local/1'
 const token=()=>randomUUID().replaceAll('-','')
 const status=r=>r.undo?'reversed':r.adopt?'adopted':'prepared'
 function validate(spec,x){

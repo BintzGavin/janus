@@ -1,6 +1,6 @@
 {
   "name": "@swirlcreative/janus",
-  "version": "0.2.0-rc.14",
+  "version": "0.2.0-rc.15",
   "private": true,
   "description": "Application-owned execution comparisons and decision receipts",
   "license": "Apache-2.0",

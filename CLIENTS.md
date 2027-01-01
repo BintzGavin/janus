@@ -1,12 +1,12 @@
 > Run these examples from the root of the source checkout with Python 3.12+ and Node 24. The direct launcher is `sdk/janus`; the optional packaged native Pipe client is not bundled. See the [source quickstart](README.md).
 
-# Client guide · RC14 source
+# Client guide · RC15 source
 
 For local policy experiments, use the separate [Compose session APIs](COMPOSE.md). They run directly on the owning host and require no socket.
 
-The stable subset for RC6 through RC14 is `janus.target/1` with one owner and one absolute project or socket path. Review, state, history, resume, inspection, approval, undo and the two keyed operations retain their wire names on `janus.ipc/1`. RC7 adds a client-side keyed receipt lookup using the existing inspection operation. This adds no write and no new server capability. The private release does not promise indefinite compatibility.
+The stable subset for RC6 through RC15 is `janus.target/1` with one owner and one absolute project or socket path. Review, state, history, resume, inspection, approval, undo and the two keyed operations retain their wire names on `janus.ipc/1`. RC7 adds a client-side keyed receipt lookup using the existing inspection operation. This adds no write and no new server capability. The source release does not promise indefinite compatibility. Use matching SDK versions for the CLI and active provider processes.
 
-For a C application or the isolated Python service wheel, see [Optional service clients](BRIDGE.md). The remainder of this guide uses the original private SDK.
+For a C application or the isolated Python service wheel, see [Optional service clients](BRIDGE.md). The remainder of this guide uses the current source SDK.
 
 The separate [Peer preview](PEER.md) uses an explicit Node API and test identities. The commands below retain their standard local behavior.
 
@@ -240,7 +240,7 @@ Run `python3 -BS qa/json-document-cross.py` for the checked-in field-guide manif
 
 ## Import the locally installed JavaScript source package
 
-Follow the local npm pack/install steps in the [README](README.md). The ESM entry is `@swirlcreative/janus`; `@swirlcreative/janus/compose` is the direct JSON Compose API. The package includes the source CLI and Python implementation used by registered Python-owned applications. It does not bundle native SDK libraries, a Python wheel or third-party database drivers. Run the supplied `node_modules/.bin/janus` launcher from an application directory. TypeScript declarations for the main SDK are included; the separate Compose subpath currently exposes JavaScript only.
+Follow the local npm pack/install steps in the [README](README.md). The ESM entry is `@swirlcreative/janus`; `@swirlcreative/janus/compose` is the direct JSON Compose API. The package includes the source CLI and Python implementation used by registered Python-owned applications. It does not bundle native SDK libraries, a Python wheel or third-party database drivers. Run the supplied `node_modules/.bin/janus` launcher from an application directory. TypeScript declarations are included for the main SDK and the Compose subpath.
 
 Direct local providers returned by `memoryProvider`, `bindJson` and `bindSqliteDocument` can recover an exact receipt themselves:
 

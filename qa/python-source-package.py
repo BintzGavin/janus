@@ -15,7 +15,7 @@ def main():
  work=pathlib.Path(sys.argv[1]);source=pathlib.Path(sys.argv[2])
  # Another package named janus can already exist; never install/shadow its name.
  other=types.ModuleType('janus');sys.modules['janus']=other
- assert janus.VERSION=='0.2.0-rc.14'
+ assert janus.VERSION=='0.2.0-rc.15'
  assert 'janus_owner' not in sys.modules
  js=pathlib.Path(janus.__file__).with_name('janus.mjs')
  def node(target,method,*args):
@@ -101,10 +101,11 @@ def main():
     shutil.copyfile(p,src/'sdk'/p.name)
   run([sys.executable,'-m','pip','wheel','--no-index','--no-deps','--no-build-isolation','--wheel-dir',out,src],d)
   wheel,=out.glob('*.whl')
+  assert wheel.name.startswith('swirlcreative_janus_source-0.2.0rc15-')
   with zipfile.ZipFile(wheel)as z:
    names=z.namelist();assert z.testzip() is None
    assert not any(n.startswith('janus.py')or n.endswith(('.so','.pyc','.whl','.pyz'))or 'januspipe'in n for n in names)
-   assert {'swirlcreative_janus_source/janus.py','swirlcreative_janus_source/janus.mjs','swirlcreative_janus_source/compose_examples.json'}<=set(names)
+   assert {'swirlcreative_janus_source/janus.py','swirlcreative_janus_source/janus.mjs','swirlcreative_janus_source/compose_examples.json','swirlcreative_janus_source/janus_async_document.py','swirlcreative_janus_source/janus_intents.py','swirlcreative_janus_source/compose_scenarios.py','swirlcreative_janus_source/janus_resident_typed.portal'}<=set(names)
    assert all(any(n.endswith('/licenses/'+file)for n in names)for file in ('LICENSE','NOTICE','sdk/NOTICE.md'))
    assert {'swirlcreative_janus_source/janus_resident.portal','swirlcreative_janus_source/janus_resident_run.py'}<=set(names)
    assert any(n.endswith('/share/doc/swirlcreative-janus-source/RESIDENT-STDIO.md') for n in names)

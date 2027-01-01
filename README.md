@@ -53,7 +53,7 @@ npm pack --offline --ignore-scripts --pack-destination "$OUT"
 
 # From your application directory:
 npm install --offline --ignore-scripts --no-audit --no-fund \
-  "$OUT/swirlcreative-janus-0.2.0-rc.14.tgz"
+  "$OUT/swirlcreative-janus-0.2.0-rc.15.tgz"
 ./node_modules/.bin/janus version
 ```
 
@@ -69,7 +69,7 @@ OUT=$(mktemp -d)
 python3 -m pip wheel --no-index --no-deps --no-build-isolation --wheel-dir "$OUT" .
 
 # In your application's Python environment:
-python -m pip install --no-index --no-deps "$OUT"/swirlcreative_janus_source-0.2.0rc14-*.whl
+python -m pip install --no-index --no-deps "$OUT"/swirlcreative_janus_source-0.2.0rc15-*.whl
 ```
 
 ```python
@@ -79,7 +79,7 @@ print(janus.VERSION)
 
 Native Python document and SQLite applications run directly in-process. The bundled JavaScript sources and Node 24 on PATH support registered JavaScript owners and JSON Compose. The wheel is local source packaging for Linux, not a published registry package or portable native binary. Existing source-checkout imports still work. See [the installed Python client](CLIENTS.md#install-the-python-source-sdk) and [fresh-environment qualification](qa/python-source-package.py).
 
-The offline source package has passed fresh consumer environments under CPython 3.12.16 and 3.13.5 on Linux x86-64 with Node 24.24.0. Both ran the two registered cross-language owners, direct JSON and SQLite document providers, JSON Compose and parallel SQLite Compose, with no top-level module collision. Reproduce with an existing target interpreter (the invoking Python needs the build tools):
+The previous RC14 source package passed fresh consumer environments under CPython 3.12.16 and 3.13.5 on Linux x86-64 with Node 24.24.0. Both ran the two registered cross-language owners, direct JSON and SQLite document providers, JSON Compose and parallel SQLite Compose, with no top-level module collision. Reproduce with an existing target interpreter (the invoking Python needs the build tools):
 
 ```sh
 python3 -B qa/python-source-package.py --python /path/to/python3.13
@@ -94,6 +94,15 @@ The JavaScript Compose subpath now exposes process-lifetime `memorySession(initi
 Try the [repair queue application](examples/repair-queue) and [four-provider qualification](qa/compose-document-backends.mjs). Memory sessions do not survive process exit. Custom storage must supply its own concurrency and durability semantics.
 
 ## Source and releases
+
+RC15 is a source release: the local npm and Python packages, Rust path crates,
+and native source clients use this checkout. The historical RC14 private
+JanusLocal ZIP, .pyz installer, optional Pipe/C binaries and their tools/
+pin files remain distinct and unchanged. Follow their own extracted release
+instructions. No RC15 full binary installer or registry publication is implied.
+Use matching CLI and SDK versions within one running session; stop writers
+and recover the original keyed receipt before switching source versions.
+
 
 This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. To compile the C11-compatible client yourself, see [Building the native client](BRIDGE.md). The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.
 
