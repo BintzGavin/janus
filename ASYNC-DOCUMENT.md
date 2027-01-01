@@ -290,3 +290,74 @@ reversal through the existing Python/Node producers on the same database.
 The Portal module is included in source npm and wheel packages; it is not
 a compiled binary or registry release. No automatic adoption or remote
 storage service is provided.
+
+## C++ storage producers
+
+C++17 applications can include [native/storage_handler.hpp](native/storage_handler.hpp)
+directly from the source checkout. The header reuses Janus's bounded
+`janus::Json` value type; no Janus shared library, database or extra package
+is required by the producer. Supply a read callback returning a snapshot
+as `janus::Json` and a commit callback returning exactly `bool`.
+
+```cpp
+#include "storage_handler.hpp"
+#include <iostream>
+
+// Application-owned implementations:
+janus::Json app_snapshot();
+bool app_compare_and_swap(const janus::Json& prior, const janus::Json& next);
+
+int main() {
+  try {
+    janus::serve_executable_storage(std::cin, std::cout,
+      app_snapshot, app_compare_and_swap);
+    return 0;
+  } catch (...) {
+    return 1; // No successful acknowledgement for an uncertain outcome.
+  }
+}
+```
+
+For an already bounded, authenticated HTTP request, use
+`janus::handle_storage_frame(frame, read, commit)` to return the reply.
+The application remains responsible for authentication, deadlines,
+atomic publication of state and journal, and its entire storage policy.
+Return true only after definite durable publication and false only after
+definite nonpublication. On a failed or uncertain commit, let the callback
+throw rather than returning false. A lost or partial reply remains
+uncertain; recover the original owner and request key before mutating again.
+
+This native JSON interface uses the integer-only value domain of
+`janus::Json`: signed safe integers through ±9,007,199,254,740,991, strings,
+booleans, null, arrays and objects. Decimal and exponent syntax, numeric
+negative zero, duplicate decoded keys, invalid UTF-8, unpaired surrogate
+escapes and nesting beyond 64 are rejected. The depth limit applies to
+the whole frame. Use strings for wider or sign-sensitive identifiers.
+Each UTF-8 LF-delimited request/reply is capped at 8 MiB; an executable
+request is read to EOF before dispatch.
+
+The [native dispatch application](examples/executable-storage/dispatch.cpp)
+uses an ordinary local JSON document, a dedicated stable lock file for
+cooperating processes, and same-directory temporary write, file sync,
+rename and directory sync to publish the app state and journal together.
+It preserves a separate unrelated resource. This is a POSIX local example
+for a trusted dedicated directory and cooperating writers, not a remote
+or distributed store or a guarantee against noncooperating writers.
+
+Run the native example's independent application and frame controls:
+
+```sh
+OUT=$(mktemp -d)
+g++ -std=c++17 -O2 -I native examples/executable-storage/dispatch.cpp -o "$OUT/dispatch"
+node qa/cpp-storage-producer.mjs "$OUT/dispatch"
+g++ -std=c++17 -O2 -I native qa/storage-handler.cpp -o "$OUT/storage-handler"
+"$OUT/storage-handler"
+```
+
+The application tests deliberate nonwinning adoption, exact whole-snapshot
+stale refusal with an independent native writer, process exit before
+publication and after durable publication with no reply, original owner/key
+recovery, undo and preservation of the other resource. The frame tests
+exercise malformed input, invalid result snapshots, callback exceptions
+and output failures. This is source-header usage from the checkout; it is
+not a compiled binary or public package-registry release.
