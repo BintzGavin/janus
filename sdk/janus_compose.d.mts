@@ -308,3 +308,5 @@ export function compareScenarios<
 >(plan:string|InlinePlan<K,W>,cases:readonly ScenarioCase<S>[]):Promise<ScenarioReport<S,K,W>>
 
 export function executableDocumentStore<S extends RevisionState = DocumentState, R extends DocumentPair<S> = DocumentPair<S>>(executable:string,args?:readonly string[],options?:{timeoutMs?:number}):AsyncDocumentStorage<S,R>
+
+export function fetchDocumentStore<S extends RevisionState = DocumentState,R extends DocumentPair<S> = DocumentPair<S>>(endpoint:string,options?:{headers?:Readonly<Record<string,string>>;timeoutMs?:number}):AsyncDocumentStorage<S,R>

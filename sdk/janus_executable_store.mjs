@@ -1,7 +1,8 @@
 import {spawn} from 'node:child_process'
 import {isAbsolute} from 'node:path'
-import {check,record} from './jh1.mjs'
-const LIMIT=8*1024*1024, STDERR=64*1024
+import {check} from './jh1.mjs'
+import {STORAGE_LIMIT as LIMIT,storageRequest,storageReply,storageTransport} from './janus_storage_wire.mjs'
+const STDERR=64*1024
 // Trusted local Linux executable; one request/process, no shell, no retries.
 export function executableDocumentStore(executable,args=[],{timeoutMs=5000}={}){
   check(typeof executable==='string'&&isAbsolute(executable)&&!executable.includes('\0'),'absolute storage executable required')
@@ -9,8 +10,7 @@ export function executableDocumentStore(executable,args=[],{timeoutMs=5000}={}){
   check(Number.isInteger(timeoutMs)&&timeoutMs>=1&&timeoutMs<=60000,'invalid storage deadline')
   const argv=[...args]
   function exchange(request){
-    const input=Buffer.from(JSON.stringify(request)+'\n','utf8')
-    check(input.length<=LIMIT,'storage request exceeds 8 MiB')
+    const input=storageRequest(request)
     return new Promise((resolve,reject)=>{
       const child=spawn(executable,argv,{shell:false,detached:true,stdio:['pipe','pipe','pipe'],env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8'}})
       let done=false,size=0,errSize=0;const chunks=[]
@@ -32,23 +32,12 @@ export function executableDocumentStore(executable,args=[],{timeoutMs=5000}={}){
         if(done)return
         if(code!==0||signal!==null)return fail('storage executable did not confirm completion',false)
         try{
-          const row=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks,size))
-          check(row.endsWith('\n')&&!row.slice(0,-1).includes('\n')&&!row.includes('\r'),'expected exactly one storage JSON line')
-          // Parse the single outer value separately: JSON.parse on the envelope
-          // would silently collapse contradictory duplicate result acknowledgements.
-          const prefix=/^[ \t]*\{[ \t]*"result"[ \t]*:[ \t]*/.exec(row)
-          let end=row.length-2
-          while(row[end]===' '||row[end]==='\t')end--
-          check(prefix&&row[end]==='}'&&end>=prefix[0].length,'invalid storage reply envelope')
-          const result=JSON.parse(row.slice(prefix[0].length,end))
+          const result=storageReply(Buffer.concat(chunks,size))
           done=true;clearTimeout(timer);resolve(result)
         }catch{fail('invalid storage reply',false)}
       })
       child.stdin.end(input)
     })
   }
-  return Object.freeze({
-    async read(){const x=await exchange({op:'read',args:[]});check(record(x)&&record(x.state)&&(x.meta===undefined||record(x.meta)),'invalid storage snapshot');return x},
-    async commit(prior,next){const x=await exchange({op:'commit',args:[prior,next]});check(x===true||x===false,'storage did not confirm CAS result');return x}
-  })
+  return storageTransport(exchange)
 }

@@ -115,3 +115,20 @@ The adapter runs the exact executable and argument array directly (no shell), on
 Each request and reply is capped at 8 MiB including newline; stderr is capped at 64 KiB and is not sent back to the caller. The default 5-second deadline covers the process exchange and clean exit; `timeoutMs` can be 1–60000. Linux only, explicit absolute executable path, direct argv, minimal PATH/LANG environment. Use only trusted executable and policy code. This is not arbitrary process capture, remote authentication or a sandbox. Do not detach descendants or let them outlive the exchange. The outer response object must have exactly one literal result member; contradictory duplicate acknowledgements are rejected. The application must implement exact CAS, durability and all relevant projection invariants; no distributed transaction or automatic database driver is implied. One process per exchange trades startup overhead for simple integration.
 
 The included [warehouse storage executable](examples/executable-storage/warehouse.py) uses Python's SQLite library over normalized application tables and a transactionally committed journal. Run `node qa/executable-storage.mjs` from the checkout to exercise independent writer conflict, exact compare evidence, process loss before and after commit, recovery and undo.
+
+## Application storage over HTTP
+
+Use `fetchDocumentStore` when your trusted application already owns an HTTP endpoint that can read its state and atomically compare and publish a projection and journal. Janus does not deploy this endpoint or access a database directly. It uses the same storage contract and evidence/receipt format as the executable and callback adapters.
+
+```js
+import {asyncDocumentSession, fetchDocumentStore} from '@swirlcreative/janus/compose'
+const storage=fetchDocumentStore('https://application.example/internal/janus-storage',{
+  headers:{authorization:`Bearer ${appStorageToken}`}
+})
+const session=await asyncDocumentSession(storage,{owner:savedOwner})
+// Compare trusted policies, inspect evidence and explicitly authorize one choice.
+```
+
+The endpoint is a caller-chosen, trusted configuration value, never an arbitrary user-input URL. HTTPS is required except HTTP URLs that parse to 127.0.0.1 or [::1] for local development. No redirects or implicit credentials; explicitly supplied application headers are snapshotted, and request/accept media type is `application/x-ndjson`. Do not put secrets into URLs, policy source or decision metadata. For each exchange Janus sends one POST containing exactly the executable adapter's NDJSON request (`read` or `commit`). Respond HTTP 200 with `Content-Type: application/x-ndjson` and one complete `{"result":...}` line. A commit true means durably published state and journal together; false means definitely not published. Other HTTP statuses, missing/invalid/oversized/contradictory reply or timeout are not confirmed publication. The adapter issues no automatic retry, and cancellation cannot reverse a committed transaction. Reopen with the original owner and recover the exact original key. HTTP status alone is never a receipt. Keep proxies and application middleware from transparently replaying mutations; they also must preserve the exact CAS semantics.
+
+Requests and decoded responses are capped at 8 MiB including the newline. The default five-second deadline includes headers and full body; `timeoutMs` accepts 1–60000. Authentication, access policy, server durability, timeout handling and projection/transaction correctness remain the application's responsibility. This is not a generic URL-fetching service, public server, distributed transaction, remote database driver or security certification. `node qa/fetch-storage.mjs` exercises a real loopback HTTP service with normalized SQLite theatre state, an independent competing writer, durable journal, actual lost response after commit, original recovery and reversal. No external service or HTTPS deployment was exercised by that local test.
