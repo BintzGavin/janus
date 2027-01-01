@@ -1,0 +1,89 @@
+import {asyncDocumentProvider} from './janus.mjs'
+import {source,evaluate,need,digest,extendSpec,canonical,apply,offers,plain} from './compose_engine.mjs'
+import {frontier} from './compose_frontier.mjs'
+
+// Distinct async API; existing synchronous controllers and file session
+// remain unchanged. One outstanding operation per owner handle.
+export async function asyncDocumentSession(storage,{owner,create=false,backend='janus'}={}){
+  need(typeof create==='boolean'&&(create?!owner:typeof owner==='string'&&owner),'supply the original owner')
+  need(backend==='janus','unknown controller')
+  let active,busy=false,closed=false
+  function prepare(bundle,index){
+    const pin=digest(bundle)
+    active={bundle,index,pin,quotes:offers(bundle),base:digest(bundle.spec.base)}
+    return pin
+  }
+  const app={
+    view:s=>{need(plain(s)&&!Object.hasOwn(s,'_janus'),'expected document state without reserved metadata');return s},
+    quote(s,x){need(active?.pin===x.pin&&active.base===digest(s),'state changed, recompare');return active.quotes[x.index]},
+    apply(s,x){need(active.pin===x.pin,'review mismatch');apply(s,active.bundle,x.index)},
+    undo(s){apply(s,active.bundle,active.index,true)}
+  }
+  const c=await asyncDocumentProvider(storage,app,{create,contract:'compose.json/1',gate:'eligible'})
+  if(!create&&owner!==c.owner){c.close();throw Error('different owner')}
+  async function exclusive(fn){
+    need(!busy&&!closed,'session closed or busy')
+    busy=true
+    try{return await fn()}finally{busy=false}
+  }
+  async function inspect(id){
+    const r=await c.inspect(id),bundle=r.inputs[0].bundle,pin=prepare(bundle,r.index)
+    need(r.inputs.every((x,i)=>x.pin===pin&&x.index===i)&&digest(r.quotes)===digest(active.quotes),'invalid evidence')
+    return {...r,pin,bundle}
+  }
+  async function review(bundle){
+    const pin=prepare(bundle),inputs=bundle.variants.map((_,index)=>({pin,index}))
+    inputs[0].bundle=bundle
+    return {...await c.review(inputs,bundle.spec.metric,bundle.spec.order),pin}
+  }
+  async function recover(id,action,key){
+    const h=await inspect(id)
+    need(['adopt','undo'].includes(action)&&h.owner===c.owner&&h.id===id&&key&&h.requests?.[action]===key&&h[action],'no matching confirmed receipt')
+    if(action==='undo')need(h.undo.parent===h.adopt.id,'wrong parent receipt')
+    return h[action]
+  }
+  return Object.freeze({
+    owner:c.owner,
+    state:()=>exclusive(()=>c.state()),
+    history:()=>exclusive(()=>c.history()),
+    update:edit=>exclusive(()=>c.update(edit)),
+    close(){need(!busy,'session busy');if(!closed){closed=true;c.close()}},
+    recover:(id,action,key)=>exclusive(()=>recover(id,action,key)),
+    compare:(plan,{reuse=true}={})=>exclusive(async()=>{
+      const spec=source(plan,await c.state()),last=reuse&&(await c.history()).at(-1)
+      const {bundle,reused,execution}=await evaluate(spec,last?(await inspect(last.id)).bundle:null)
+      return {...await review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
+    }),
+    compareArchived:(evidence,{expectedPin,compatible}={})=>exclusive(async()=>{
+      need(typeof expectedPin==='string'&&/^[0-9a-f]{64}$/.test(expectedPin),'supply the trusted archived evidence pin')
+      need(typeof compatible==='function','supply an application compatibility check')
+      const archive=JSON.parse(canonical(evidence))
+      need(digest(archive)===expectedPin,'archived evidence pin mismatch')
+      const saved=archive.spec,base=JSON.parse(canonical(await c.state()))
+      need(saved?.schema==='compose.json/1'&&typeof saved.write==='string'&&saved.write!=='revision'&&
+           Object.hasOwn(saved.base,saved.write)&&Object.hasOwn(base,saved.write),'incompatible archived write field')
+      need(compatible(structuredClone(saved.base),structuredClone(base))===true,'incompatible recipient state')
+      need(digest((await evaluate(saved)).bundle)===expectedPin,'archived evidence replay changed')
+      const {engine,node,schema,write,metric,order,maximum,names,score,programs,routes,prefixReuse}=saved
+      const spec={engine,node,schema,write,metric,order,maximum,names,base,score,programs,
+        ...(routes===undefined?{}:{routes}),...(prefixReuse===undefined?{}:{prefixReuse}),portable:{sourcePin:expectedPin}}
+      const {bundle,execution}=await evaluate(spec)
+      return {...await review(bundle),maximum,sourcePin:expectedPin,reused:[],...(prefixReuse!==undefined?{execution}:{})}
+    }),
+    extend:(id,index,suffixes)=>exclusive(async()=>{
+      const parent=(await inspect(id)).bundle,spec=extendSpec(parent,id,index,suffixes,await c.state())
+      const {bundle,reused,execution}=await evaluate(spec)
+      need(digest(bundle.variants[1])===digest(parent.variants[index]),'saved candidate replay changed')
+      return {...await review(bundle),maximum:spec.maximum,reused,extension:spec.extension,...(spec.prefixReuse!==undefined?{execution}:{})}
+    }),
+    evidence:id=>exclusive(async()=>(await inspect(id)).bundle),
+    frontier:(id,objectives)=>exclusive(async()=>frontier((await inspect(id)).bundle,id,objectives)),
+    replay:id=>exclusive(async()=>{
+      const h=await inspect(id)
+      need(digest((await evaluate(h.bundle.spec)).bundle)===h.pin,'different outcome')
+      return {id,pin:h.pin,matches:true}
+    }),
+    approve:(id,index,key)=>exclusive(async()=>{await inspect(id);return c.approveReceiptKeyed(id,index,key)}),
+    undo:(id,key,parent)=>exclusive(async()=>{await inspect(id);return c.undoReceiptKeyed(id,key,parent)})
+  })
+}

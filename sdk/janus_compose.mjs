@@ -87,3 +87,4 @@ function controller(c){
     undo(id,key,parent){c.reverse(id,key,parent);return recover(id,'undo',key)}
   })
 }
+export {asyncDocumentSession} from './compose_async.mjs'

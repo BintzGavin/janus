@@ -12,6 +12,7 @@ The JavaScript Compose SDK also supports process-lifetime state and an applicati
 | `await session(file,{create:true})` | One dedicated regular JSON file. |
 | `sqliteDocumentSession(db,{table,id,create:true})` | One existing application-owned SQLite JSON row, accessed through the caller's idle connection. |
 | `documentSession(storage,{create:true})` | Application-supplied isolated read and synchronous atomic compare-and-swap of the combined document and its metadata. |
+| `await asyncDocumentSession(storage,{create:true})` | Application-supplied asynchronous read and atomic compare-and-swap of state and receipts. See [the async adapter](ASYNC-DOCUMENT.md). |
 
 ```js
 import {memorySession, sqliteDocumentSession} from '@swirlcreative/janus/compose';

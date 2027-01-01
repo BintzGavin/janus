@@ -64,7 +64,7 @@ function confirmedReceipt(h,owner,id,action,key){
   if(action==='undo')check(h.undo.parent===h.adopt.id,'wrong parent')
   return h[action]
 }
-function localSession({app,identity,archive,transaction,close}){
+function localSession({app,identity,archive,transaction,close,receiptOperations=false}){
   const {spec,owner}=identity,{clock,gate}=spec
   let closed=false
   function run(op,id,index,options){
@@ -153,11 +153,11 @@ function localSession({app,identity,archive,transaction,close}){
       check(undo||op==='approve','unknown operation')
       if(undo){
         check(r.adopt,'nothing committed')
-        if(r.undo)return result(r)
+        if(r.undo)return options?.receipt?r.undo:result(r)
         check(raw(view())===raw(r.adopt.state),'later changes prevent undo')
       }else{
         check(num(index)&&r.plan.quotes[index]?.[gate]===true,'ineligible selection')
-        if(r.adopt){check(r.index===index,'different selection');return result(r)}
+        if(r.adopt){check(r.index===index,'different selection');return options?.receipt?r.adopt:result(r)}
         check(raw(quote(r.plan.inputs[index]))===raw(r.plan.quotes[index]),'projection changed')
       }
       const base=r.plan.base+(undo?1:0),input=undo?null:r.plan.inputs[index]
@@ -172,7 +172,7 @@ function localSession({app,identity,archive,transaction,close}){
       if(undo)r.undo=event
       else{r.index=index;r.adopt=event}
       log.update(r)
-      return result(r)
+      return options?.receipt?event:result(r)
     })
   }
   return Object.freeze({owner,protocol,version,
@@ -185,6 +185,10 @@ function localSession({app,identity,archive,transaction,close}){
     approveKeyed:(id,i,key)=>{check(typeof id==='string','decision id required');return run('approve',id,i,{keyed:true,key})},
     undoKeyed:(id,key,parent)=>{check(typeof id==='string','decision id required');return run('undo',id,undefined,{keyed:true,key,parent})},
     undo:id=>{check(typeof id==='string','decision id required');return run('undo',id)},
+    ...(receiptOperations?{
+      approveReceiptKeyed:(id,i,key)=>{check(typeof id==='string','decision id required');return run('approve',id,i,{keyed:true,key,receipt:true})},
+      undoReceiptKeyed:(id,key,parent)=>{check(typeof id==='string','decision id required');return run('undo',id,undefined,{keyed:true,key,parent,receipt:true})}
+    }:{}),
     close(){if(!closed){closed=true;close()}}
   })
 }
@@ -351,4 +355,83 @@ export async function bindSqliteDocument(db,app,options){
   const {sqliteDocumentStore}=await import('./janus_sqlite_document.mjs')
   const {table,id,...binding}=options
   return documentProvider(sqliteDocumentStore(db,{table,id}),app,binding)
+}
+
+// Experimental awaitable document provider. The application owns an isolated
+// snapshot and atomic CAS of state, owner metadata and decision journal.
+export async function asyncDocumentProvider(storage,app,{contract,create=false,clock='revision',gate='ok'}={}){
+  check(typeof create==='boolean'&&[contract,clock,gate].every(x=>typeof x==='string'&&x.length),'expected document contract')
+  for(const op of ['view','quote','apply','undo'])check(typeof app[op]==='function','missing '+op)
+  check(storage&&typeof storage.read==='function'&&typeof storage.commit==='function','expected async document storage')
+  const spec={store:'json',clock,gate,contract}
+  let uncertain=false
+  const load=async()=>{
+    const pair=await storage.read()
+    check(record(pair)&&record(pair.state),'invalid application document')
+    return pair // adapter MUST provide an isolated snapshot
+  }
+  async function save(prior,pair){
+    let result
+    try{result=await storage.commit(prior,pair)}catch(cause){
+      uncertain=true
+      throw Error('document commit outcome uncertain; reopen and inspect the original owner before another decision',{cause})
+    }
+    if(result!==true&&result!==false){uncertain=true;throw Error('document commit outcome uncertain; storage returned a non-boolean result')}
+    check(result===true,'document changed; reopen and inspect before another decision')
+  }
+  function view(data){
+    const v=app.view(structuredClone(data))
+    check(num(v[clock]),'invalid revision')
+    raw(v)
+    return v
+  }
+  const first=await load()
+  view(first.state)
+  const owner=create?randomUUID():first.meta?.owner
+  function verify({meta}){
+    check(meta?.schema==='janus.document/1'&&typeof owner==='string'&&owner&&meta.owner===owner&&
+      raw(meta.spec)===raw(spec)&&num(meta.serial)&&Array.isArray(meta.reviews),'wrong document owner or application contract')
+  }
+  if(create){
+    check(first.meta===undefined,'document already enabled')
+    try{await save(first,{state:first.state,meta:{schema:'janus.document/1',owner,spec,serial:0,reviews:[]}})}
+    catch(error){if(uncertain)error.owner=owner;throw error}
+  }else verify(first)
+  let alive=true,busy=false
+  async function transaction(write,fn){
+    check(alive&&!busy,'document closed or busy')
+    check(!write||!uncertain,'document commit outcome uncertain; reopen and inspect the original owner before another decision')
+    busy=true
+    try{
+      const prior=await load()
+      verify(prior)
+      const rows=prior.meta.reviews,state=write?structuredClone(prior.state):prior.state
+      let change
+      const log={
+        get:id=>structuredClone(rows.find(r=>r.id===id)),
+        latest:()=>structuredClone(rows.at(-1)),
+        all:()=>rows,
+        insert:r=>{check(!rows.some(x=>x.id===r.id),'duplicate review');change={at:rows.length,row:r}},
+        update:r=>{const at=rows.findIndex(x=>x.id===r.id);check(at>=0,'missing review');change={at,row:r}}
+      }
+      const value=structuredClone(fn(state,log))
+      if(change||(write&&JSON.stringify(state)!==JSON.stringify(prior.state))){
+        check(write&&num(prior.meta.serial+1),'cannot write document')
+        const reviews=rows.slice()
+        if(change)reviews[change.at]=structuredClone(change.row)
+        await save(prior,{state:structuredClone(state),meta:{...prior.meta,serial:prior.meta.serial+1,reviews}})
+      }
+      return value
+    }finally{busy=false}
+  }
+  const c=localSession({app,identity:{owner,spec},archive:[],transaction,receiptOperations:true,close(){alive=false}})
+  return Object.freeze({...c,recover:async(id,action,key)=>confirmedReceipt(await c.inspect(id),owner,id,action,key),close(){check(!busy,'document busy');c.close()},update(edit){
+    return transaction(true,state=>{
+      const prior=view(state)[clock]
+      check(!edit(state)?.then,'synchronous update required')
+      const next=view(state)
+      check(next[clock]===prior+1,'expected exactly one revision')
+      return next
+    })
+  }})
 }
