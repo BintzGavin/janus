@@ -289,3 +289,60 @@ Use None for previous_id on the first Python comparison. Both sessions expose ev
 Stop writers and reconcile outstanding requests. Keep the complete application database or JSON file with all metadata, project descriptor, owner record, plan, app and policy files together in a protected backup. Use the application's consistent backup procedure. The registered-project backup command does not cover Compose. Preserve the lock inode while an owner is active.
 
 RC13 has no integrated Compose command. Pause Compose activity during software rollback. Return to the verified RC14 slot or reinstall that exact candidate, check the original owner and recover by key before continuing. Uninstall moves software only. It never retires the application's review history, rolls back drafts or removes metadata.
+
+## Compare a policy across multiple workload scenarios
+
+Use a standalone asynchronous JS Compose API to compare the same trusted
+policy plan against deliberately supplied, detached application states:
+
+```js
+import { compareScenarios } from '@swirlcreative/janus/compose'
+
+const report = await compareScenarios(plan, [
+  { id: 'normal', state: normalQueue },
+  { id: 'surge', state: surgeQueue },
+])
+console.log(report.rows)
+```
+
+It snapshots trusted file or inline score/policy sources once, then evaluates
+the same ordered routes and metrics on every canonical JSON case using the
+existing evaluator. It returns standard case-specific evidence bundles and
+pins, a plan pin, a report pin and a route-by-case matrix. Each case compares
+its current-state baseline separately. Changed, eligible and feasible are
+distinct; better/equal/worse use the plan's selected metric and order.
+
+A route marked `improvesWithoutRegression` meets all declared limits across
+the supplied cases, improves the selected metric in at least one case and
+worsens it in none. This is a diagnostic, not an aggregate score or approval.
+An unchanged branch may be feasible but is not individually eligible. There
+is no automatic winner, owner registration, journal write or business
+mutation by this API. Trusted deterministic policy code still executes with
+the application's permissions; this is not a sandbox or execution deadline.
+
+Use 1–16 unique case IDs, with a combined 512 KiB encoded state budget,
+240,000-byte ordinary review input limit per case and 4 MiB encoded report
+budget. A case bundle/pin matches an ordinary fresh comparison on that
+exact case. If you want to explore one retained case against a live owner,
+use the existing portable comparison mechanism:
+
+```js
+const selectedCase = report.cases[0]
+const review = await live.compareArchived(selectedCase.evidence, {
+  expectedPin: selectedCase.pin,
+  compatible: sameApplicationContract,
+})
+```
+
+This freshly evaluates against the live owner's actual current state.
+Inspect the new review and explicitly choose a route with a new durable
+request key. Scenario evidence does not transfer authority, prior review IDs
+or approval keys. Recover and reverse through the original owner as usual.
+The report may contain business state and source, so retain it privately.
+
+Run `node qa/compose-scenarios.mjs` for four ordinary repair-queue cases,
+independent scanner and ordinary-review evidence checks, one-time source
+snapshot behavior, and a fresh changed SQLite owner's explicit adoption,
+keyed recovery, reversal and unrelated-row preservation. This API is JS/TS
+Compose source; other native clients and Python relational interfaces are
+unchanged.

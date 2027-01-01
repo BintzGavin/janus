@@ -278,3 +278,30 @@ export function asyncDocumentSession<
   W extends WritableField<S> = WritableField<S>,
   R extends DocumentPair<S> = DocumentPair<S>
 >(storage: AsyncDocumentStorage<S, R>, options: OwnerOptions): Promise<AsyncComposeSession<S, K, W>>
+
+/** Detached caller-owned workload state; the suite does not create an owner. */
+export interface ScenarioCase<S extends RevisionState> { id: string; state: S }
+export interface ScenarioEvidence<S extends RevisionState,K extends string,W extends WritableField<S>> {
+  id:string; revision:number; basePin:string; pin:string
+  evidence:Evidence<S,K,W>; quotes:Quote<K>[]
+}
+export interface ScenarioComparison<K extends string> {
+  id:string; value:number; baseline:number; relation:'better'|'equal'|'worse'
+  feasible:boolean; changed:boolean; eligible:boolean; excess:Limits<K>
+}
+export interface ScenarioRow<K extends string> {
+  index:number; strategy:string; cases:ScenarioComparison<K>[]
+  better:number; equal:number; worse:number; feasible:number; changed:number; eligible:number
+  uniformlyFeasible:boolean; improvesWithoutRegression:boolean
+}
+export interface ScenarioReport<S extends RevisionState,K extends string,W extends WritableField<S>> {
+  schema:'compose.scenarios/1'; pin:string; planPin:string; metric:K; order:Order
+  cases:ScenarioEvidence<S,K,W>[]; rows:ScenarioRow<K>[]
+}
+/** Compare one trusted source snapshot over detached cases. No owner, adoption,
+ * live write or automatic winner; case evidence is ordinary portable evidence. */
+export function compareScenarios<
+  S extends RevisionState=DocumentState,
+  K extends string=string,
+  W extends WritableField<S>=WritableField<S>
+>(plan:string|InlinePlan<K,W>,cases:readonly ScenarioCase<S>[]):Promise<ScenarioReport<S,K,W>>

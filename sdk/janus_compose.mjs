@@ -89,3 +89,4 @@ function controller(c){
   })
 }
 export {asyncDocumentSession} from './compose_async.mjs'
+export {compareScenarios} from './compose_scenarios.mjs'
