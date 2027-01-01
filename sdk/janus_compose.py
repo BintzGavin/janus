@@ -1,6 +1,7 @@
 """Compare native program edits, then commit exactly the chosen business delta."""
 from pathlib import Path
 from compose_sqlite import bind
+from compose_frontier import frontier
 from compose_model import freeze,evaluate,archive,load,replay,require,module,digest,quote,project,extend_frozen
 class Session:
     """Borrow one idle application connection. Caller owns the connection and its revision."""
@@ -40,6 +41,7 @@ class Session:
         b=(replay if rerun else load)(self.db,pin)
         require(review['quotes']==[quote(v)for v in b['variants']],'review differs from evidence')
         return b
+    def frontier(self,id,objectives):return frontier(self.evidence(id),id,objectives)
     def approve(self,id,index,key):
         require(type(index)is int and index>=0,"invalid branch index")
         self.api.approve_keyed(id,index,key)

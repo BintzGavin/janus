@@ -1,4 +1,5 @@
 import {source,evaluate,need,digest,extendSpec} from './compose_engine.mjs'
+import {frontier} from './compose_frontier.mjs'
 export async function session(file,{owner,create=false,backend='janus'}={}){
   need(create?!owner:!!owner,'supply the original owner')
   need(backend==='janus','unknown controller')
@@ -27,6 +28,7 @@ export async function session(file,{owner,create=false,backend='janus'}={}){
       return {...c.review(bundle),maximum:spec.maximum,reused,extension:spec.extension,...(spec.prefixReuse!==undefined?{execution}:{})}
     },
     evidence(id){return c.inspect(id).bundle},
+    frontier(id,objectives){return frontier(c.inspect(id).bundle,id,objectives)},
     async replay(id){
       const h=c.inspect(id)
       need(digest((await evaluate(h.bundle.spec)).bundle)===h.pin,'different outcome')

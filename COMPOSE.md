@@ -124,6 +124,24 @@ For a SQLite project, the path should point to a Python policy implementing the 
 
 Python: `s.extend(review_id, index, suffixes, workers=4)` (omit workers for serial evaluation). JavaScript: `await s.extend(reviewId, index, suffixes)`. Run `python3 -BS qa/compose-extend.py` and `python3 -BS qa/compose-new-policy.py` for both real persisted providers, or pass a trusted earlier checkout to verify compatibility with its archived comparison.
 
+## Compare tradeoffs from a saved review
+
+You can find the nondominated candidates without executing any policy again. Give the stored metric names and their preferred directions in a JSON file, for example:
+
+```json
+{"bill":"min","peak":"min"}
+```
+
+```sh
+janus compose frontier project.json REVIEW_ID objectives.json
+```
+
+The response lists the original review ID, evidence pin, base revision and every candidate's chosen metrics. A candidate dominates another if it is at least as good on every chosen metric and strictly better on at least one. `frontier` contains the original indices of those not dominated; equal metric tuples remain visible as separate choices. Each row includes a status, whether it was an eligible choice in the original review, and the first dominating candidate index if one exists. A feasible current-state row may compete and appear on the frontier, but it is never adoptable. Candidates failing the original limits or application gates, and other unchanged candidates, are excluded.
+
+The operation accepts one to eight recorded integer metrics, with direction `min` or `max`. It reads the original archived evidence, so it works after policy files change or disappear (SQLite still uses the pinned app module). It does not re-run a policy, recompute a score, create a review, alter the old constraints or approve a candidate. A past review remains readable even after live state changes; any actual adoption still uses the normal stale-state checks. The frontier is a decision aid, not a new permission or a weighted optimization score.
+
+Python: `s.frontier(review_id, objectives)`. JavaScript: `s.frontier(reviewId, objectives)`. The independent native stock application in `qa/compose-frontier.py` exercises both persisted providers and genuine tradeoffs, plus excluded and tied candidates.
+
 ## Share common prefixes in pure JSON routes
 
 For trusted JSON policies whose only state is the supplied frozen draft, set `"prefixReuse": true` in the plan. Each route still starts from the same base revision and produces the same saved draft, score and eligibility. Within that comparison, a prefix of policy names shared by several routes executes once; later routes start from its immutable intermediate draft instead of repeating those steps. Distinct orderings are never collapsed merely because their scores match.

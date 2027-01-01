@@ -14,6 +14,7 @@ HELP="""Janus Compose   •   compare trusted policies on one local draft
   attach STORE FILE PLAN PROJECT OWNER   reconnect to an existing Compose owner
   compare PROJECT [--fresh]          record another comparison
   extend PROJECT ID INDEX SUFFIXES_JSON  compare extensions of a saved branch
+  frontier PROJECT ID OBJECTIVES_JSON  compare saved metrics without rerunning
   diff PROJECT ID INDEX              inspect exact proposed change
   approve PROJECT ID INDEX KEY       explicit selection
   recover PROJECT ID adopt|undo KEY  look up a confirmed receipt
@@ -32,7 +33,7 @@ def plans(cfg):
     return plan.parent/spec['app'],[plan.parent/file for file in spec['policies']],spec.get('routes'),workers
 def sql(cfg,op,args,fresh):
     path=Path(cfg['file'])
-    mode='ro' if op in ('preview','attach','recover','history','diff','state','replay','export')else 'rw'
+    mode='ro' if op in ('preview','attach','recover','history','diff','state','replay','export','frontier')else 'rw'
     with contextlib.closing(sqlite3.connect(path.as_uri()+'?mode='+mode,uri=True))as db:
         require(db.execute('PRAGMA journal_mode').fetchone()[0]=='delete','expected SQLite delete journal')
         if mode=='rw':db.execute('PRAGMA synchronous=FULL')
@@ -122,7 +123,7 @@ def main(argv):
     op,*args=argv
     opts={a for a in args if a.startswith('--')}
     args=[a for a in args if a not in opts]
-    sizes=dict(version=0,start=2,preview=3,init=4,attach=5,compare=1,extend=4,diff=3,approve=4,recover=4,undo=4,history=1,state=1,replay=2,export=2)
+    sizes=dict(version=0,start=2,preview=3,init=4,attach=5,compare=1,extend=4,frontier=3,diff=3,approve=4,recover=4,undo=4,history=1,state=1,replay=2,export=2)
     require(len(args)==sizes.get(op) and opts<=({'--full','--fresh'}if op=='compare'else{'--full'}),'see janus compose help')
     if op=='version':r=dict(version=VERSION,project='compose.project/1',providers=['json','sqlite'])
     elif op=='start':r=start(*args)
@@ -135,6 +136,7 @@ def main(argv):
         if op in ('approve','diff','extend'):
             require(rest[1].isascii() and rest[1].isdigit(),'use a nonnegative index')
             rest[1]=int(rest[1])
+        if op=='frontier':rest[1]=read(rest[1])
         if op=='extend':
             file=Path(rest[2])
             request=read(file)
