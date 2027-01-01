@@ -89,3 +89,11 @@ The adapter reads the projected state and exact journal in one SQLite transactio
 Use an idle `DatabaseSync` connection and trusted, synchronous mapping callbacks. Do not issue transaction controls, DDL, PRAGMAs, or journal writes in callbacks; do not use other connections, remote APIs or external effects inside the mapper. The caller must include all relevant business data in the stable projection, keep ordering deterministic and provide a nonnegative safe-integer revision. This interface does not verify arbitrary callback side effects, own the connection, or change its durability configuration. The methods return promises for async Compose compatibility, but SQLite reads and writes still block the calling JavaScript thread. An actual nonblocking external store requires its own async adapter and atomic CAS implementation. No distributed transaction or automatic external database support is implied.
 
 Run the native normalized warehouse exercise with `node qa/sqlite-projection.mjs` on Node 24+. It uses a separate database connection, an actual partial row write followed by a rollback, a real process exit after commit, original keyed recovery, and reversal while preserving unrelated rows.
+
+The native Python SDK also provides
+[`SQLiteProjectionStore` and `AsyncSQLiteProjectionStore`](CLIENTS.md#normalized-application-tables-python-sqlite)
+using the same normalized SQLite journal and state CAS with the existing
+Python document provider. The awaitable Python wrapper, like the Node SQLite
+adapter, performs blocking local SQLite I/O. Equivalent application callback
+contracts share the same provider journal and receipt format; the Python/Node
+cross-runtime repair fixture verifies this without a JSON business-state row.

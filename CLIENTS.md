@@ -411,3 +411,95 @@ and task cancellation after commit, exact original-owner recovery and undo,
 and unchanged second-tenant data. This is a local application adapter
 qualification, not an included remote driver, distributed atomicity, or
 external-effect rollback.
+
+## Normalized application tables (Python SQLite)
+
+Use `SQLiteProjectionStore` when your local Python application already stores
+ordinary state across relational tables, rather than in one JSON document.
+The application owns its database schema, selects a complete deterministic
+projection and maps the selected change back to its own rows. Provision the
+same journal table as the [Node SQLite projection adapter](ASYNC-DOCUMENT.md#normalized-application-tables-node-sqlite)
+in your application migration:
+
+```sql
+CREATE TABLE main.janus_projection_journal (
+  resource TEXT PRIMARY KEY NOT NULL,
+  body TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+```
+
+For example, an existing repair application selects a team and its jobs.
+The mapper is trusted application code, not a Janus migration:
+
+```python
+from swirlcreative_janus_source.janus_sqlite_projection import AsyncSQLiteProjectionStore
+from swirlcreative_janus_source.janus_async_document import async_document_provider
+
+def read_state(db):
+    revision, capacity = db.execute(
+        "SELECT revision, capacity FROM teams WHERE id=?", ("atelier",)
+    ).fetchone()
+    jobs = [dict(id=id, hours=hours, scheduled=bool(scheduled))
+            for id, hours, scheduled in db.execute(
+                "SELECT id,hours,scheduled FROM repairs WHERE team=? ORDER BY id COLLATE BINARY",
+                ("atelier",))]
+    return dict(revision=revision, capacity=capacity, jobs=jobs)
+
+def write_state(db, next, prior):
+    # This application permits scheduling existing job identities only.
+    if [(j["id"], j["hours"]) for j in next["jobs"]] != [
+            (j["id"], j["hours"]) for j in prior["jobs"]]:
+        raise ValueError("job identities changed")
+    for j in next["jobs"]:
+        if db.execute("UPDATE repairs SET scheduled=? WHERE team=? AND id=?",
+                      (int(j["scheduled"]), "atelier", j["id"])).rowcount != 1:
+            raise ValueError("missing repair")
+    if db.execute("UPDATE teams SET revision=?,capacity=? WHERE id=?",
+                  (next["revision"], next["capacity"], "atelier")).rowcount != 1:
+        raise ValueError("missing team")
+
+# db is the application's existing idle sqlite3.Connection.
+# app supplies equivalent trusted view, quote, apply and undo callbacks.
+storage = AsyncSQLiteProjectionStore(db, resource="atelier",
+                                     read_state=read_state, write_state=write_state)
+s = await async_document_provider(storage, app, contract="repair.dispatch/1", create=True)
+owner = s.owner  # retain separately with application/resource identity
+# Review, choose, adopt explicitly, and use the existing keyed receipt methods.
+s.close()
+
+s = await async_document_provider(storage, app, contract="repair.dispatch/1", owner=owner)
+# Recover the original request key before any further write after a lost acknowledgement.
+```
+
+In a source checkout import the same classes from `janus_sqlite_projection`.
+The synchronous `SQLiteProjectionStore` exposes `read` and `commit` for
+the existing `document_provider`; the awaitable wrapper uses the same code
+and the explicit owner-pinning and uncertain-write quarantine of
+`async_document_provider`. This wrapper still executes blocking SQLite I/O
+on the caller's thread; a genuinely asynchronous driver needs its own adapter.
+
+The store uses a consistent read transaction and `BEGIN IMMEDIATE` for
+publication. It compares the entire projected state and exact prior journal
+text, including ordinary edits without a revision bump. On a changed
+projection, the revision must advance exactly once, the synchronous mapper
+must return None and reproduce the requested state, and the journal must
+remain unchanged until publication. State and journal are committed together.
+A definite conflict returns False without writing; a commit exception is not
+authorization to replay the mutation. Both Python and Node adapters use the
+same resource and journal format and existing provider metadata, so equivalent
+trusted callback contracts can be opened by either runtime without conversion.
+Always verify the original owner before mutation.
+
+Use an idle connection and ordinary trusted SQLite tables. Callbacks must not
+issue transaction control, DDL, PRAGMAs, journal writes, other-connection writes
+or external side effects. Include all relevant application data, use stable
+row ordering and a nonnegative safe-integer revision. The adapter does not
+verify arbitrary mapper effects outside that projection, own the connection,
+or change its durability settings. No distributed atomicity is implied.
+
+Run `python3 -BS qa/sqlite-projection-cross.py` with Python 3.12+ and Node 24+
+for the cross-runtime normalized repair fixture. It exercises real separate
+connections, Python review and Node adoption, Node review and Python adoption,
+both no-ACK process exits, original keyed recovery/undo, same-revision editing,
+partial mapper rollback and journal-trigger rejection, with unrelated rows
+preserved.

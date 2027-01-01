@@ -77,7 +77,7 @@ from swirlcreative_janus_source import janus
 print(janus.VERSION)
 ```
 
-Native Python document and SQLite applications run directly in-process. The bundled JavaScript sources and Node 24 on PATH support registered JavaScript owners and JSON Compose. The wheel is local source packaging for Linux, not a published registry package or portable native binary. Existing source-checkout imports still work. See [the installed Python client](CLIENTS.md#install-the-python-source-sdk) and [fresh-environment qualification](qa/python-source-package.py).
+Native Python document and SQLite applications run directly in-process, including the [normalized SQLite projection adapter](CLIENTS.md#normalized-application-tables-python-sqlite) with the existing application rows and shared decision journal. The bundled JavaScript sources and Node 24 on PATH support registered JavaScript owners and JSON Compose. The wheel is local source packaging for Linux, not a published registry package or portable native binary. Existing source-checkout imports still work. See [the installed Python client](CLIENTS.md#install-the-python-source-sdk) and [fresh-environment qualification](qa/python-source-package.py).
 
 The previous RC14 source package passed fresh consumer environments under CPython 3.12.16 and 3.13.5 on Linux x86-64 with Node 24.24.0. Both ran the two registered cross-language owners, direct JSON and SQLite document providers, JSON Compose and parallel SQLite Compose, with no top-level module collision. Reproduce with an existing target interpreter (the invoking Python needs the build tools):
 
