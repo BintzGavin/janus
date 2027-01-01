@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT))
 from janus import VERSION
 from janus_compose import Session
-from compose_model import require,freeze,evaluate,quote,module,digest,epoch,encode
+from compose_model import require,freeze,evaluate,quote,module,digest,epoch,encode,worker_count
 HELP="""Janus Compose   •   compare trusted policies on one local draft
   janus compose start json DIR       new energy project and first review
   janus compose start sqlite DIR     new repair project and first review
@@ -27,7 +27,8 @@ def plans(cfg):
     require(spec['schema']=='compose.sqlite/1' and type(spec['policies'])is list,'expected compose.sqlite/1')
     require('routes' not in spec or type(spec['routes'])is list,'expected explicit routes array')
     require('prefixReuse' not in spec,'prefixReuse is available only for pure JSON routes')
-    return plan.parent/spec['app'],[plan.parent/file for file in spec['policies']],spec.get('routes')
+    workers=worker_count(spec['workers']) if 'workers' in spec else None
+    return plan.parent/spec['app'],[plan.parent/file for file in spec['policies']],spec.get('routes'),workers
 def sql(cfg,op,args,fresh):
     path=Path(cfg['file'])
     mode='ro' if op in ('preview','attach','recover','history','diff','state','replay','export')else 'rw'
@@ -35,15 +36,16 @@ def sql(cfg,op,args,fresh):
         require(db.execute('PRAGMA journal_mode').fetchone()[0]=='delete','expected SQLite delete journal')
         if mode=='rw':db.execute('PRAGMA synchronous=FULL')
         if op in ('preview','init','attach'):
-            app,files,routes=plans(cfg)
+            app,files,routes,workers=plans(cfg)
             require(type(epoch(db)) is int and epoch(db)>=0,'expected epoch row 1 and nonnegative revision')
             frozen=freeze(db,app,files,routes=routes)
             if op=='preview':
-                b=evaluate(frozen)
+                execution={} if workers is not None else None
+                b=evaluate(frozen,workers=1 if workers is None else workers,execution=execution)
                 qs=[quote(v)for v in b['variants']]
                 choices=[i for i,q in enumerate(qs)if q['ok_for_adoption']]
                 winner=(min if b['order']=='min'else max)(choices,key=lambda i:qs[i][b['metric']],default=None)
-                return dict(pin=digest(b),revision=b['revision'],metric=b['metric'],order=b['order'],maximum=b.get('maximum',{}),quotes=qs,winner=winner)
+                return dict(pin=digest(b),revision=b['revision'],metric=b['metric'],order=b['order'],maximum=b.get('maximum',{}),quotes=qs,winner=winner,**(dict(execution=execution) if execution is not None else {}))
             cfg=dict(cfg,app=str(app.resolve()),adapter=digest(frozen['app']))
             if op=='init':
                 require(not db.execute("SELECT 1 FROM sqlite_schema WHERE name GLOB 'janus_*' OR name GLOB 'trial_*'").fetchone(),'existing metadata, inspect and attach with original owner')
@@ -52,10 +54,10 @@ def sql(cfg,op,args,fresh):
         with contextlib.closing(Session(db,app,owner=cfg.get('owner'),create=op=='init')) as s:
             if op in ('init','attach'):return dict(cfg,owner=s.owner)
             if op=='compare':
-                target,files,routes=plans(cfg)
+                target,files,routes,workers=plans(cfg)
                 require(target.resolve()==app,'plan changed application')
                 prior=None if fresh else next(iter(s.history()[::-1]),{}).get('id')
-                return s.compare(files,routes=routes,reuse=prior)
+                return s.compare(files,routes=routes,reuse=prior,workers=workers)
             if op=='export':return s.evidence(*args)
             if op=='replay':return dict(id=args[0],matches=True,pin=digest(s.evidence(*args,rerun=True)))
             if op=='diff':
@@ -65,6 +67,8 @@ def sql(cfg,op,args,fresh):
 def run(cfg,op,args=(),fresh=False):
     require(cfg['schema']=='compose.project/1'and cfg['store']in ('json','sqlite'),'expected Compose project')
     if cfg['store']=='sqlite':return sql(cfg,op,args,fresh)
+    if op in ('preview','init','attach','compare'):
+        require('workers' not in read(cfg['plan']),'workers is available only for SQLite routes')
     req=dict(cfg=cfg,op=op,args=args,fresh=fresh)
     p=subprocess.run(['node',ROOT/'compose_node.mjs'],input=encode(req),capture_output=True,text=True)
     require(p.returncode==0,p.stderr.strip()or 'Node reply unavailable')

@@ -12,16 +12,17 @@ class Session:
         self.owner=self.api.owner
         require(create or owner==self.owner,'different application owner')
     def close(self):self.api.close()
-    def compare(self,files,*,pairs=True,routes=None,reuse=None):
+    def compare(self,files,*,pairs=True,routes=None,reuse=None,workers=None):
         frozen=freeze(self.db,self.path,files,pairs=pairs,routes=routes)
         reused=[]
         prior=self.evidence(reuse) if reuse else None
-        b=evaluate(frozen,prior,reused)
+        execution={} if workers is not None else None
+        b=evaluate(frozen,prior,reused,workers=1 if workers is None else workers,execution=execution)
         pin=archive(self.db,b)
         inputs=[dict(pin=pin,index=i)for i in range(len(b['variants']))]
         r=self.api.review(inputs,b['metric'],b['order'])
         return dict(id=r['id'],pin=pin,prior=r['prior'],revision=r['revision'],metric=r['metric'],
-                    order=r['order'],maximum=b.get('maximum',{}),winner=r['winner'],quotes=r['quotes'],reused=reused)
+                    order=r['order'],maximum=b.get('maximum',{}),winner=r['winner'],quotes=r['quotes'],reused=reused,**(dict(execution=execution) if execution is not None else {}))
     def evidence(self,id,*,rerun=False):
         review=self.api.inspect(id)
         pin=review['inputs'][0]['pin']

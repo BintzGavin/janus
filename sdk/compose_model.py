@@ -1,5 +1,5 @@
 """One isolated copy per candidate, built from the same typed relational snapshot."""
-import sqlite3,hashlib,json,re,contextlib,itertools,sys
+import sqlite3,hashlib,json,re,contextlib,itertools,sys,os
 from pathlib import Path
 from types import SimpleNamespace as Namespace
 def require(ok,msg):
@@ -60,7 +60,36 @@ def freeze(db,app_path,files,*,pairs=True,routes=None):
     frozen=dict(app=source,policies=policies,names=list(policies),base=start,revision=revision,pairs=pairs,python=sys.version.split()[0])
     if routes is not None:frozen['routes']=explicit_routes(routes,list(policies))
     return frozen
-def evaluate(frozen,prior=None,reused=None):
+def worker_count(count):
+    require(type(count)is int and 1<=count<=8,'workers must be an integer from 1 to 8')
+    return count
+
+def evaluate_route(frozen,image,maximum,path):
+    app=module(frozen['app'])
+    with contextlib.closing(sqlite3.connect(':memory:'))as branch:
+        branch.deserialize(image)
+        for k in path:module(frozen['policies'][k]).run(branch,app)
+        branch.execute('PRAGMA query_only=ON')
+        after=snapshot(branch,app.tables)
+        patch=changes(frozen['base'],after,app.write)
+        scores=app.score(branch)
+        require(type(scores.get('ok'))is bool and type(scores.get(app.metric))is int,'invalid score')
+        require(all(type(scores.get(k))is int for k in maximum),'missing constrained metric')
+        scores['ok']=scores['ok'] and all(scores[k]<=n for k,n in maximum.items())
+        return dict(path=list(path),scores=scores,patch=patch,after=digest(after)),app.metric,app.order
+
+# Only immutable source and database bytes are sent to clean child processes.
+# A live application-owning connection is never inherited or serialized.
+_worker_data=None
+def _init_route_worker(frozen,image,maximum):
+    global _worker_data
+    _worker_data=(frozen,image,maximum)
+
+def _run_route_worker(path):
+    return os.getpid(),evaluate_route(*_worker_data,path)
+
+def evaluate(frozen,prior=None,reused=None,*,workers=1,execution=None):
+    worker_count(workers)
     require(frozen['python']==sys.version.split()[0],'use the original Python version for replay')
     start=frozen['base'];policies=frozen['policies']
     if 'routes' in frozen:
@@ -83,24 +112,32 @@ def evaluate(frozen,prior=None,reused=None):
             insert(seed,t,desc['rows'])
         seed.commit()
         image=seed.serialize()
+    missing=[path for path in variants if path not in cache]
+    actual=min(workers,len(missing)) if missing else 0
+    if execution is not None:
+        execution.update(workersRequested=workers,workersUsed=1 if actual else 0,routesExecuted=len(missing),routesReused=len(variants)-len(missing))
+    if actual>1:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        # spawn, not fork: the application's SQLite connection remains
+        # exclusively in the parent, even on Linux.
+        with ProcessPoolExecutor(max_workers=actual,mp_context=multiprocessing.get_context('spawn'),
+                                 initializer=_init_route_worker,initargs=(frozen,image,maximum))as pool:
+            results=list(pool.map(_run_route_worker,missing))
+            computed=dict(zip(missing,(value for _,value in results)))
+            if execution is not None:execution['workersUsed']=len({pid for pid,_ in results})
+    else:
+        computed=None
+    metric,order=app.metric,app.order
     for path in variants:
         if path in cache:
             result.append(cache[path])
-            reused.append('+'.join(path)or 'current')
-            continue
-        app=module(frozen['app'])
-        with contextlib.closing(sqlite3.connect(':memory:'))as branch:
-            branch.deserialize(image)
-            for k in path:module(policies[k]).run(branch,app)
-            branch.execute('PRAGMA query_only=ON')
-            after=snapshot(branch,app.tables)
-            patch=changes(start,after,app.write)
-            scores=app.score(branch)
-            require(type(scores.get('ok'))is bool and type(scores.get(app.metric))is int,'invalid score')
-            require(all(type(scores.get(k))is int for k in maximum),'missing constrained metric')
-            scores['ok']=scores['ok'] and all(scores[k]<=n for k,n in maximum.items())
-            result.append(dict(path=list(path),scores=scores,patch=patch,after=digest(after)))
-    return dict(**frozen,variants=result,metric=app.metric,order=app.order,**(dict(maximum=maximum)if maximum else {}))
+            if reused is not None:reused.append('+'.join(path)or 'current')
+        else:
+            variant,metric,order=computed[path] if computed is not None else evaluate_route(frozen,image,maximum,path)
+            result.append(variant)
+    return dict(**frozen,variants=result,metric=metric,order=order,**(dict(maximum=maximum)if maximum else {}))
+
 def epoch(db):return db.execute('SELECT revision FROM epoch WHERE id=1').fetchone()[0]
 def info(db,tables):return dict(revision=epoch(db),state=digest(snapshot(db,tables)))
 def project(bundle):return dict(revision=bundle['revision'],state=digest(bundle['base']))

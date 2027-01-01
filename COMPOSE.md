@@ -103,6 +103,16 @@ Actual source checks: `node qa/compose-prefix.mjs` compares complete drafts, met
 
 On the observed Node 24.24.0 host, the existing energy scheduling application with 64 seven-stage routes sharing prefixes ran 448 policy stages normally and 100 with prefix reuse. Median in-process evaluation over five alternating runs was approximately 160 ms versus 40 ms. A 25-route cohort fell from 150 to 40 stages (52 ms versus 14 ms); a six-route cohort from 13 to 7 (6.9 ms versus 4.9 ms). All outcomes matched. These are source-level evaluation timings, not end-to-end adoption, all workloads, or a security sandbox.
 
+## Run independent SQLite routes concurrently
+
+For trusted deterministic SQLite policies, add `"workers": 4` to a SQLite plan, or call `s.compare(files, routes=routes, workers=4)` from Python. The allowed range is one to eight. Omit the setting for ordinary serial evaluation. Each pending route gets an independent private in-memory database and freshly loaded application module as before; the pool starts clean Python processes instead of forking the application database connection. Existing whole-route reuse still applies. This is across-route concurrency, not shared intermediate SQLite state.
+
+Each comparison preserves the original ordered outcomes and exact evidence pin; worker scheduling is not part of replay evidence. The optional `execution` result reports the requested worker limit, the number of distinct processes actually used (zero when every route is reused), and how many routes were executed or reused. The CLI waits until all requested results are available before saving a comparison. A failed child prevents the comparison from being recorded; it does not authorize a retry or a live application write. The source CLI rejects workers for JSON plans.
+
+Process startup, serialization and extra memory can be more expensive than serial execution. Serial remains the default; choose a worker count suitable for the host. This does not sandbox policy code, bound execution time or memory, or provide cross-process isolation for external effects. Use deterministic policies whose inputs and outputs are limited to the supplied in-memory database and application module. In an SDK program, use a normal executable Python file with an `if __name__ == "__main__":` entry guard for multiprocessing; the source CLI already does so.
+
+The checked-in `python3 -BS qa/compose-parallel.py` exercises an actual persistent stock app with 64 routes plus current, all four tested worker limits, identical replay pins, adoption, keyed recovery and undo, invalid limits, child exception and abrupt exit. The independent SQL inventory example uses 3,000 rows and 25 routes; on the observed Python 3.12.16 Linux host, a 30-row join window was slower with four workers (525 ms serial vs 582 ms), whereas a 240-row window improved 2,649 ms to 1,446 ms. Both compare identical pins and scores over three alternating complete CLI runs. These are measured workload-specific timings, not a general speed guarantee.
+
 ## Use the SDK from source or an installed slot
 
 For Node, import the module from the selected slot. In a source checkout, substitute the absolute path to `sdk/janus_compose.mjs` for the installed import below. Keep a session while issuing serial calls. The CLI launches Node for each JSON operation.
