@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "base": "1b2150b6fe06c8d720ec4c3f2549f2b111e71485",
+  "scope": "Linux GNU native C resident source; registered local JSON/SQLite; no new packaged binaries or socket runtime qualification",
+  "source_sha256": {
+    "BRIDGE.md": "213ec671d353648900024b04fd8eab150d0486239689537ed2c87950a7b08845",
+    "RESIDENT-STDIO.md": "021c5fd63205afd0c43190dc7a67db3b533e250cded24603b9e35a7536fcf4b2",
+    "native/api.map": "5a8f97b091d0320e0b205fe0048c875a28716c9c520266c3d2462ebf105ed5b3",
+    "native/build.sh": "6381355a4d058d4a4c3091ffdabda84b30c19c63cbe4ceabd50abe4582e4f95e",
+    "native/client.cpp": "a7383c1c6fcef660f35bb9f741efe6c3fba751a9bffcbc99def9766b013051c8",
+    "native/janus.h": "2056a370e98334979b15ee70d401982f3e45b37253ea285a8781e97e4e81fbbb",
+    "native/resident_wire.hpp": "700b69ea75e3ed216c15842ffbb724f909a13cfc8265ee323e72b369b1a22d54",
+    "examples/native-resident/repair.c": "28010ea7bcef6437c2b5fed677f8766a1296083302089035a2074bccec34161a",
+    "qa/native-c-resident.py": "f55c69101e95c5e000d04601a272db859224ab26934530afa82d6e2ca9ff80a7",
+    "qa/native-c-resident-correlation.py": "b28cdf74508d88dc5a4bb5b0550d2739c5875f3cb18a55188a718167289553e2"
+  },
+  "checks": {
+    "native_compile_and_eleven_exported_symbols": "pass",
+    "legacy_socket_wire_source_unchanged": "pass",
+    "registered_json_sqlite_native_c_lifecycle_and_wrong_owner": "pass",
+    "actual_committed_wrong_index_and_wrong_receipt_key": "pass",
+    "real_reversed_approval_and_nested_id_correlation": "pass",
+    "missing_receipt_and_bounded_timeout": "pass",
+    "closed_pipe_sigpipe_disposition": "pass",
+    "existing_node_python_source_and_cross_client_workflows": "pass",
+    "independent_reconstructed_control_fresh_rerun": "pass",
+    "offline_npm_and_wheel_source_boundary": "pass"
+  },
+  "log_sha256": {
+    "janus-c-resident-fix.log": "24c5b174b8b5442195932780654381dae6923433bc0534060a23a45198742aa5",
+    "janus-c-resident-correlation.log": "afdc7acecd58c25a157b2267979c3ffba58862df3c20730a1f93ae577b920925",
+    "janus-c-source-smoke.log": "a06b8fd86cebc6097431aace411d487d338493e60fff9fa77c6c9381fc13d842",
+    "janus-c-cross-source.log": "9fbb4be812cd298f3d27111733b7cefdbd72f24b34055a1f0c88c1d9e7e88111",
+    "janus-c-sigpipe.log": "66ff0b31307af9ec3b5b2769390ef20e9c9c43b2331c1c41911de37c932dd0c7",
+    "independent-fixed-control.log": "6a29b70fceb638344faa5a5a9c6924cb6af2ed5bfd2ea1c4b99fbe0654708c67",
+    "janus-c-npm.log": "4bdb3a1d26cf2ac160c3b67f1b167f16201c0f16b9a49f28e34d4ef2bfdfcff7",
+    "janus-c-wheel.log": "88e6cb1fa9013e77f32314901db25414d17824349ee701fb9d82096498265e63"
+  },
+  "unqualified": [
+    "fresh Unix socket runtime on this host",
+    "package registry",
+    "arbitrary external databases"
+  ]
+}

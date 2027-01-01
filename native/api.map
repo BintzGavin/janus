@@ -1,5 +1,5 @@
 JANUS_LOCAL_1 {
-    global: janus_open; janus_close; janus_state; janus_history; janus_review; janus_resume;
+    global: janus_open; janus_open_resident; janus_close; janus_state; janus_history; janus_review; janus_resume;
             janus_inspect; janus_approve; janus_recover; janus_undo;
     local: *;
 };

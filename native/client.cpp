@@ -1,5 +1,6 @@
 #include "janus.h"
 #include "value.hpp"
+#include "resident_wire.hpp"
 extern "C" {
 #include "wire.h"
 }
@@ -15,7 +16,8 @@ struct janus_session {
     Link *link=nullptr;
     S owner, text;
     int64_t seq=0;
-    void retire(){wire_drop(link);link=nullptr;}
+    bool resident=false,active=true;
+    void retire(){active=false;wire_drop(link);link=nullptr;}
     ~janus_session(){retire();}
 };
 
@@ -56,6 +58,33 @@ S hexid(S x,size_t n=64){
 template<size_t N> void copyid(char (&out)[N],const S& s){
     hexid(s,N-1);std::memcpy(out,s.c_str(),N);
 }
+void resident_review_fields(const J&v,const A&args,const S&op){
+    hexid(v.at("id").str());check(v.at("revision").num()>=0);
+    const auto& quotes=v.at("quotes").arr();check(!quotes.empty()&&quotes.size()<=256);for(auto &q:quotes)q.obj();
+    const auto& w=v.at("winner");const auto& i=v.at("index");const auto& receipt=v.at("receipt");
+    if(!empty(w))check(w.num()>=0&&(size_t)w.num()<quotes.size());
+    if(!empty(i))check(i.num()>=0&&(size_t)i.num()<quotes.size());if(!empty(receipt))hexid(receipt.str(),32);
+    const S status=v.at("status").str(),metric=v.at("metric").str(),order=v.at("order").str();check(!metric.empty()&&(order=="min"||order=="max"));
+    check(status=="prepared"||status=="adopted"||status=="reversed");check(status=="prepared"?(empty(i)&&empty(receipt)):(!empty(i)&&!empty(receipt)));
+    if(op=="review")check(status=="prepared"&&metric==args[1].str()&&order==args[2].str()&&quotes.size()==args[0].arr().size());
+}
+void resident_receipt_fields(const J&v,const J&receipt,const S&action){
+    bool undo=action=="undo";const S id=v.at("id").str();hexid(receipt.at("id").str(),32);
+    check(receipt.at("key").str()==(undo?"hu":"ha")+id.substr(0,30));
+    // An inspect response contains the latest card and both action receipts.
+    // Cross-check their IDs before confirming either requested action.
+    const S status=v.at("status").str();const J& adopt=v.at("adopt");
+    hexid(adopt.at("id").str(),32);
+    if(status=="adopted"){
+        check(!undo&&v.at("receipt")==adopt.at("id")&&empty(v.at("undo")));
+    }else if(status=="reversed"){
+        const J& reversal=v.at("undo");hexid(reversal.at("id").str(),32);
+        check(v.at("receipt")==reversal.at("id")&&reversal.at("parent")==adopt.at("id"));
+    }else check(false);
+    check(receipt.at("base").num()==v.at("revision").num()+(undo?1:0));receipt.at("state").obj();
+    if(undo){check(empty(receipt.at("input"))&&empty(receipt.at("quote")));hexid(receipt.at("parent").str(),32);}
+    else{check(empty(receipt.at("parent")));const auto idx=(size_t)v.at("index").num();check(receipt.at("input")==v.at("inputs").arr().at(idx)&&receipt.at("quote")==v.at("quotes").arr().at(idx));}
+}
 J exchange_frame(janus_session& s,const S& msg){
     unsigned char block[65536];
     size_t n=0;
@@ -79,20 +108,20 @@ janus_reply fail(int code,const char* message){
 template<class Make>
 janus_reply call(janus_session *s,const char *op,Make make,
                  const char *action=nullptr,const char *requestKey=nullptr){
-    if(!s||!s->link)return fail(JANUS_CLOSED,"open a new session with the original owner");
+    if(!s||(s->resident?!s->active:!s->link))return fail(JANUS_CLOSED,"open a new session with the original owner");
     bool dispatched=false;
     try{
         const A args=make();
         S name(op);
-        check(s->seq<limit);
-        J q=J::Object{{"protocol","janus.ipc/1"},{"owner",s->owner},{"seq",s->seq+1},
-                      {"op",name},{"args",args}};
-        S line=q.dump()+"\n";
-        check(line.size()<=1048576);
-        ++s->seq;
+        if(!s->resident)check(s->seq<limit);
+        J q=s->resident?J(J::Object{{"op",name},{"args",args}}):J(J::Object{{"protocol","janus.ipc/1"},{"owner",s->owner},{"seq",s->seq+1},{"op",name},{"args",args}});
+        S line=q.dump()+"\n";check(line.size()<=1048576);
+        if(s->resident)s->active=false;else ++s->seq;
         dispatched=true;
-        const J reply=exchange_frame(*s,line);
-        check(reply.obj().size()==4 && reply.at("seq").num()==s->seq);
+        J reply;
+        if(s->resident){
+            S row=janus::resident_exchange(line);utf8(row);reply=J::parse(row);validate(reply);check(reply.obj().size()==1);
+        }else{reply=exchange_frame(*s,line);check(reply.obj().size()==4&&reply.at("seq").num()==s->seq);}
         if(reply.has("error")){
             s->text=reply.at("error").str();
             return fail(JANUS_REMOTE,s->text.c_str());
@@ -103,6 +132,7 @@ janus_reply call(janus_session *s,const char *op,Make make,
         if(name=="history")v.arr();
         else if(name=="state")v.obj();
         else {
+            if(s->resident)resident_review_fields(v,args,name);
             copyid(r.review,v.at("id").str());
             if(name=="inspect" || name=="approveKeyed" || name=="undoKeyed")
                 check(args[0]==v.at("id"));
@@ -118,6 +148,7 @@ janus_reply call(janus_session *s,const char *op,Make make,
                    v.at("requests").at(action).str()!=requestKey||!v.has(action)||empty(v.at(action)))
                     return fail(JANUS_NO_RECEIPT,"no confirmed receipt for this request key");
                 payload=&v.at(action);
+                if(s->resident)resident_receipt_fields(v,*payload,action);
                 copyid(r.receipt,payload->at("id").str());
                 if(S(action)=="undo"){
                     copyid(r.parent,payload->at("parent").str());
@@ -129,6 +160,7 @@ janus_reply call(janus_session *s,const char *op,Make make,
         }
         s->text=payload->dump();
         r.text=s->text.c_str();
+        if(s->resident)s->active=true;
         return r;
     }catch(...){
         if(!dispatched)return fail(JANUS_INVALID,"invalid arguments or request too large, not sent");
@@ -157,6 +189,16 @@ int janus_open(janus_session **out,const char *target,const char *expected){
         try{check(exchange_frame(*s,"").obj().size()==2);}
         catch(...){return JANUS_CONNECT;}
         *out=s.release();return JANUS_OK;
+    }catch(...){return JANUS_INVALID;}
+}
+int janus_open_resident(janus_session **out,const char *target,const char *expected){
+    if(!out)return JANUS_INVALID;*out=nullptr;
+    try{
+        auto s=std::make_unique<janus_session>();s->owner=input(expected);
+        const S label=input(target);check(label[0]=='/');
+        try{check(janus::resident_frame(sizeof janus::resident_ready-1,janus::resident_end())==janus::resident_ready);}
+        catch(...){return JANUS_CONNECT;}
+        s->resident=true;*out=s.release();return JANUS_OK;
     }catch(...){return JANUS_INVALID;}
 }
 void janus_close(janus_session *s){delete s;}

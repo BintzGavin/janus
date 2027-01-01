@@ -116,3 +116,7 @@ Run the native JSON/SQLite source qualification with an existing Rust
 
 The Rust path crate and its examples remain source-checkout-only, not a
 registry release or npm/wheel native payload.
+
+## Native C source client
+
+The optional Linux C11 ABI provides `janus_open_resident` in addition to its existing Unix-socket opener. Link the C/C++ source library and run the executable through this same supervisor. See [the C build and lifecycle guide](BRIDGE.md#use-an-existing-native-c-application-without-a-service-socket). No additional protocol, service, compiler or package dependency is required beyond the C/C++ host toolchain already used by the native client.

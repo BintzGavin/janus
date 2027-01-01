@@ -19,6 +19,8 @@ typedef struct {
 
 /* Pass the independently recorded owner, and a socket target descriptor path. */
 int janus_open(janus_session **out, const char *target, const char *expected_owner);
+/* Supervised resident app only: stdin/stdout are serial protocol pipes. Pass the actual target and pinned owner. */
+int janus_open_resident(janus_session **out,const char *absolute_target,const char *expected_owner);
 void janus_close(janus_session *);
 janus_reply janus_state(janus_session *);
 janus_reply janus_history(janus_session *);
