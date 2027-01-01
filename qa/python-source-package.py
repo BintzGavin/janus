@@ -1,9 +1,9 @@
 """Build and install a namespaced wheel with no index access, then use it from outside the checkout."""
-import json,os,pathlib,shutil,subprocess,sys,tempfile,zipfile
+import argparse,json,os,pathlib,shutil,subprocess,sys,tempfile,zipfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-def run(args,cwd):
+def run(args,cwd,env=None):
  r=subprocess.run(list(map(str,args)),cwd=cwd,capture_output=True,text=True,
-                  env={**os.environ,'PIP_NO_INDEX':'1','PIP_DISABLE_PIP_VERSION_CHECK':'1','PIP_NO_CACHE_DIR':'1'},timeout=120)
+                  env={**os.environ,'PIP_NO_INDEX':'1','PIP_DISABLE_PIP_VERSION_CHECK':'1','PIP_NO_CACHE_DIR':'1',**(env or {})},timeout=120)
  assert r.returncode==0,(args,r.returncode,r.stderr,r.stdout)
  return r.stdout
 CONSUMER=r'''
@@ -88,6 +88,10 @@ console.log(JSON.stringify(await c[process.argv[3]](...JSON.parse(process.argv[4
 if __name__=='__main__':main()
 '''
 def main():
+ ap=argparse.ArgumentParser(description=__doc__)
+ ap.add_argument('--python',type=pathlib.Path,default=pathlib.Path(sys.executable),help='existing target interpreter; build the wheel using the invoking interpreter')
+ a=ap.parse_args()
+ target=a.python.resolve(strict=True)
  with tempfile.TemporaryDirectory()as tmp:
   d=pathlib.Path(tmp);src=d/'source';src.mkdir();out=d/'dist';out.mkdir();work=d/'consumer';work.mkdir()
   for n in ('pyproject.toml','README.md','LICENSE','NOTICE'):shutil.copyfile(ROOT/n,src/n)
@@ -102,9 +106,10 @@ def main():
    assert not any(n.startswith('janus.py')or n.endswith(('.so','.pyc','.whl','.pyz'))or 'januspipe'in n for n in names)
    assert {'swirlcreative_janus_source/janus.py','swirlcreative_janus_source/janus.mjs','swirlcreative_janus_source/compose_examples.json'}<=set(names)
    assert all(any(n.endswith('/licenses/'+file)for n in names)for file in ('LICENSE','NOTICE','sdk/NOTICE.md'))
-  venv=d/'venv';run([sys.executable,'-m','venv','--without-pip',venv],d)
+  venv=d/'venv';run([target,'-m','venv','--without-pip',venv],d)
   python=venv/'bin/python';run([sys.executable,'-m','pip','--python',python,'install','--no-index','--no-deps',wheel],d)
   script=work/'consumer.py';script.write_text(CONSUMER)
-  print(run([python,'-IB',script,work,ROOT/'examples'],work).strip())
+  print('Consumer Python',run([python,'-c','import platform;print(platform.python_version())'],work).strip())
+  print(run([python,'-IB',script,work,ROOT/'examples'],work,{'PATH':str(venv/'bin')+os.pathsep+os.environ['PATH']}).strip())
   print(wheel.name,wheel.stat().st_size,'bytes;',len(names),'files')
 if __name__=='__main__':main()

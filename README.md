@@ -79,6 +79,14 @@ print(janus.VERSION)
 
 Native Python document and SQLite applications run directly in-process. The bundled JavaScript sources and Node 24 on PATH support registered JavaScript owners and JSON Compose. The wheel is local source packaging for Linux, not a published registry package or portable native binary. Existing source-checkout imports still work. See [the installed Python client](CLIENTS.md#install-the-python-source-sdk) and [fresh-environment qualification](qa/python-source-package.py).
 
+The offline source package has passed fresh consumer environments under CPython 3.12.16 and 3.13.5 on Linux x86-64 with Node 24.24.0. Both ran the two registered cross-language owners, direct JSON and SQLite document providers, JSON Compose and parallel SQLite Compose, with no top-level module collision. Reproduce with an existing target interpreter (the invoking Python needs the build tools):
+
+```sh
+python3 -B qa/python-source-package.py --python /path/to/python3.13
+```
+
+The test builds using the invoking interpreter and installs into a fresh environment for the given target; no registry or package index is contacted.
+
 ## Source and releases
 
 This repository includes the source implementation and tests. Optional compiled Pipe and C client artifacts and the separately installed Python wheel are not bundled in this source checkout. To compile the C11-compatible client yourself, see [Building the native client](BRIDGE.md). The source-only path above does not need them. The [optional LevelDB provider and sparse Compose source path](KEYS.md) require an independently installed `classic-level` driver, pinned to a specific Linux/Node build; the optional Peer service is a supervised loopback route. These do not give Compose automatic access to arbitrary storage or external effects.
