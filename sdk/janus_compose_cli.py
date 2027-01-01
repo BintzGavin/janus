@@ -23,7 +23,9 @@ HELP="""Janus Compose   •   compare trusted policies on one local draft
   init STORE FILE PLAN PROJECT       enroll once and write a new descriptor
   attach STORE FILE PLAN PROJECT OWNER   reconnect to an existing Compose owner
   compare PROJECT [--fresh]          record another comparison
+  compare PROJECT --stdin [--fresh]  read trusted inline JSON plan source
   extend PROJECT ID INDEX SUFFIXES_JSON  compare extensions of a saved branch
+  extend PROJECT ID INDEX --stdin     read suffixes or inline policySources
   frontier PROJECT ID OBJECTIVES_JSON  compare saved metrics without rerunning
   diff PROJECT ID INDEX              inspect exact proposed change
   approve PROJECT ID INDEX KEY       explicit selection
@@ -31,8 +33,29 @@ HELP="""Janus Compose   •   compare trusted policies on one local draft
   undo PROJECT ID NEW_KEY APPROVAL_KEY
   history PROJECT | state PROJECT | replay PROJECT ID | export PROJECT ID
 STORE is json or sqlite. PROJECT is project.json. Use --full for complete results.
+--stdin is for existing JSON projects only (up to 240,000 UTF-8 bytes).
 After a lost reply, recover using the same ID and key. Never resend automatically."""
 def read(p):return json.loads(Path(p).read_text())
+STDIN_LIMIT=240_000
+def stdin_json():
+    data=sys.stdin.buffer.read(STDIN_LIMIT+1)
+    require(len(data)<=STDIN_LIMIT,'stdin JSON exceeds 240,000 bytes')
+    require(data,'expected JSON on stdin')
+    def pairs(items):
+        out={}
+        for k,v in items:
+            require(k not in out,'duplicate JSON key in stdin')
+            out[k]=v
+        return out
+    def constant(_):raise ValueError('expected finite JSON values on stdin')
+    value=json.loads(data.decode('utf-8'),object_pairs_hook=pairs,parse_constant=constant)
+    stack=[(value,0)]
+    while stack:
+        item,depth=stack.pop()
+        require(depth<=32,'stdin JSON nested too deeply')
+        if type(item)is dict:stack.extend((v,depth+1)for v in item.values())
+        elif type(item)is list:stack.extend((v,depth+1)for v in item)
+    return value
 def plans(cfg):
     plan=Path(cfg['plan'])
     spec=read(plan)
@@ -76,13 +99,20 @@ def sql(cfg,op,args,fresh):
                 b=s.evidence(args[0])
                 return dict(pin=digest(b),index=args[1],maximum=b.get("maximum",{}),**b['variants'][args[1]])
             return getattr(s,op)(*args)
-def run(cfg,op,args=(),fresh=False):
+def run(cfg,op,args=(),fresh=False,*,inline_plan=None):
     require(cfg['schema']=='compose.project/1'and cfg['store']in ('json','sqlite'),'expected Compose project')
+    require(inline_plan is None or cfg['store']=='json'and op=='compare'and type(inline_plan)is dict,'inline plans require an existing JSON comparison')
     if cfg['store']=='sqlite':return sql(cfg,op,args,fresh)
     if op in ('preview','init','attach','compare'):
-        require('workers' not in read(cfg['plan']),'workers is available only for SQLite routes')
+        require('workers' not in (read(cfg['plan'])if inline_plan is None else inline_plan),'workers is available only for SQLite routes')
     req=dict(cfg=cfg,op=op,args=args,fresh=fresh)
-    p=subprocess.run(['node',ROOT/'compose_node.mjs'],input=encode(req),capture_output=True,text=True)
+    # Preserve declaration order of direct plan policies. The existing
+    # filename and suffix requests deliberately retain their old encoding.
+    if inline_plan is not None:
+        req['inlinePlan']=inline_plan
+        transport=json.dumps(req,ensure_ascii=True,allow_nan=False,separators=(',',':'))
+    else:transport=encode(req)
+    p=subprocess.run(['node',ROOT/'compose_node.mjs'],input=transport,capture_output=True,text=True)
     require(p.returncode==0,p.stderr.strip()or 'Node reply unavailable')
     return json.loads(p.stdout)
 def setup(store,file,plan,project,owner=None):
@@ -134,7 +164,9 @@ def main(argv):
     opts={a for a in args if a.startswith('--')}
     args=[a for a in args if a not in opts]
     sizes=dict(version=0,start=2,preview=3,init=4,attach=5,compare=1,extend=4,frontier=3,diff=3,approve=4,recover=4,undo=4,history=1,state=1,replay=2,export=2)
-    require(len(args)==sizes.get(op) and opts<=({'--full','--fresh'}if op=='compare'else{'--full'}),'see janus compose help')
+    if op=='extend'and '--stdin'in opts:sizes['extend']=3
+    allowed={'--full','--fresh','--stdin'}if op=='compare'else{'--full','--stdin'}if op=='extend'else{'--full'}
+    require(len(args)==sizes.get(op)and opts<=allowed,'see janus compose help')
     if op=='version':r=dict(version=VERSION,project='compose.project/1',providers=['json','sqlite'])
     elif op=='start':r=start(*args)
     elif op=='preview':
@@ -147,7 +179,7 @@ def main(argv):
             require(rest[1].isascii() and rest[1].isdigit(),'use a nonnegative index')
             rest[1]=int(rest[1])
         if op=='frontier':rest[1]=read(rest[1])
-        if op=='extend':
+        if op=='extend'and '--stdin'not in opts:
             file=Path(rest[2])
             request=read(file)
             if type(request)is dict:
@@ -156,7 +188,17 @@ def main(argv):
             rest[2]=request
         cfg=read(project)
         require(cfg.get('owner'),'expected original owner')
-        r=run(cfg,op,rest,'--fresh'in opts)
+        inline_plan=None
+        if '--stdin'in opts:
+            require(cfg.get('schema')=='compose.project/1'and cfg.get('store')=='json','stdin requires an existing JSON Compose project')
+            payload=stdin_json()
+            if op=='compare':
+                require(type(payload)is dict,'expected an inline Compose plan object on stdin')
+                inline_plan=payload
+            else:
+                require(type(payload)is list or type(payload)is dict and set(payload)=={'routes','policySources'} and type(payload['policySources'])is dict and all(type(p)is str and p for p in payload['policySources'].values()),'expected suffix routes or routes and policySources on stdin')
+                rest.append(payload)
+        r=run(cfg,op,rest,'--fresh'in opts,inline_plan=inline_plan)
     print(encode(r if '--full'in opts else short(r,op)))
 if __name__=='__main__':
     os.umask(0o077)

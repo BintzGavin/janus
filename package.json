@@ -37,6 +37,7 @@
     "CLIENTS.md",
     "COMPOSE.md",
     "COMPOSE-INLINE.md",
+    "COMPOSE-STDIN.md",
     "ASYNC-DOCUMENT.md",
     "CROSS-JSON-DECISIONS.md",
     "KEYS.md",

@@ -2,8 +2,9 @@
 import {readFileSync} from 'node:fs'
 import {session} from './janus_compose.mjs'
 import {source,evaluate,digest,need,offers} from './compose_engine.mjs'
-async function main({cfg,op,args,fresh}){
+async function main({cfg,op,args,fresh,inlinePlan}){
   const {file,plan,owner}=cfg
+  need(inlinePlan===undefined||op==='compare'&&inlinePlan!==null&&typeof inlinePlan==='object'&&!Array.isArray(inlinePlan),'inline plans require a comparison')
   if(op==='preview'||op==='init'||op==='attach'){
     const {_janus,...base}=JSON.parse(readFileSync(file))
     need(Number.isSafeInteger(base.revision)&&base.revision>=0,'expected nonnegative integer revision')
@@ -22,7 +23,7 @@ async function main({cfg,op,args,fresh}){
   try{
     switch(op){
       case 'init':case 'attach':return {...cfg,owner:s.owner}
-      case 'compare':return await s.compare(plan,{reuse:!fresh})
+      case 'compare':return await s.compare(inlinePlan===undefined?plan:inlinePlan,{reuse:!fresh})
       case 'extend':return await s.extend(...args)
       case 'frontier':return s.frontier(...args)
       case 'history':return s.history()

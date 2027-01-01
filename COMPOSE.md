@@ -89,6 +89,10 @@ The recipient must supply a synchronous compatibility predicate checking the act
 
 A native Python application can inspect, adopt, reverse and recover a previously evaluated Node Compose decision on the same cooperating owner and journal. It uses stored evidence and does not execute JavaScript. See [the cross-language saved-decision guide](CROSS-JSON-DECISIONS.md).
 
+## Compare inline source from the CLI
+
+Use `janus compose compare PROJECT --stdin` or `janus compose extend PROJECT ID INDEX --stdin` to supply trusted inline source JSON without a temporary plan file. The JSON project must already be enrolled; decisions still require separate approval. See [CLI stdin input](COMPOSE-STDIN.md).
+
 ## First use
 
 For a source checkout, first set `J` to the absolute path to `sdk/janus` from the clone root and create a scratch directory. For an installed release kit, set `J` to the absolute path to `local/current/janus`. All examples below use that launcher. Each creates a **new** folder with editable source files, a local application, its project descriptor and a first review. No network or external action is involved.
