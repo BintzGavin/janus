@@ -22,6 +22,7 @@ const engine=digest(readFileSync(new URL(import.meta.url),'utf8'))
 const pairwiseEngine='b7ff4b2d4b6b7dc04b09eb5d64f16e009272775048adfbfa9253a387dc00ba80'
 const routeEngine='a4ec751057571169d3807ca3e33c521d5cc2445090d075900cf73c40192dfb5b'
 const prefixEngine='c937806a1f0bcc49ee4b919037bdba6b750aab848848440a41a89da045891e4f'
+const extensionEngine='5355a6bea41b6249a1dc0d04aedfd80a2e8e9902c93abc9ed7e632d3bb568589'
 const prefixBudget=4*1024*1024
 function explicitRoutes(routes,names){
   need(Array.isArray(routes)&&routes.length>=1&&routes.length<=64,'expected 1–64 explicit routes')
@@ -59,10 +60,22 @@ export function extendSpec(bundle,id,index,suffixes,state){
   need(digest(spec.base)===digest(state),'live state changed, compare again')
   const parent=bundle.variants[index], prefix=parent.label.split('+')
   need(prefix.length&&prefix.every(k=>Object.hasOwn(spec.programs,k)),'invalid saved route')
+  let names=spec.names,programs=spec.programs
+  if(plain(suffixes)){
+    const request=suffixes
+    need(Object.keys(request).length===2&&plain(request.policies)&&Object.hasOwn(request,'routes'),'expected routes and policies')
+    const fresh=Object.keys(request.policies)
+    need(fresh.length>=1&&fresh.length<=6&&names.length+fresh.length<=24&&fresh.every(k=>name(k)&&k!=='current'&&!Object.hasOwn(programs,k)&&typeof request.policies[k]==='string'&&request.policies[k].length>0),'expected 1–6 new policy names, at most 24 total')
+    names=[...names,...fresh]
+    suffixes=request.routes
+    explicitRoutes(suffixes,names)
+    need(fresh.every(k=>suffixes.some(path=>path.includes(k))),'every new policy must occur in a suffix')
+    programs={...programs,...Object.fromEntries(fresh.map(k=>[k,readFileSync(request.policies[k],'utf8')]))}
+  }
   need(Array.isArray(suffixes)&&suffixes.length<=63,'expected 1–63 suffix routes')
-  const extra=explicitRoutes(suffixes,spec.names)
-  const routes=explicitRoutes([prefix,...extra.map(path=>[...prefix,...path])],spec.names)
-  return {...spec,engine,routes,extension:{review:id,pin:digest(bundle),index}}
+  const extra=explicitRoutes(suffixes,names)
+  const routes=explicitRoutes([prefix,...extra.map(path=>[...prefix,...path])],names)
+  return {...spec,engine,names,programs,routes,extension:{review:id,pin:digest(bundle),index}}
 }
 async function load(text){
   const m=await import('data:text/javascript;base64,'+Buffer.from(text).toString('base64'))
@@ -71,7 +84,7 @@ async function load(text){
 }
 export async function evaluate(spec,old){
   const legacy=!Object.hasOwn(spec,'prefixReuse')&&(spec.engine===routeEngine||spec.engine===pairwiseEngine&&!Object.hasOwn(spec,'routes'))
-  need((spec.engine===engine||spec.engine===prefixEngine||legacy)&&spec.node===process.version,'use the original engine and Node version')
+  need((spec.engine===engine||spec.engine===prefixEngine||spec.engine===extensionEngine||legacy)&&spec.node===process.version,'use the original engine and Node version')
   need(spec.prefixReuse===undefined||typeof spec.prefixReuse==='boolean','prefixReuse must be boolean')
   const {base,names,write,maximum,programs,metric}=freeze(spec)
   const routes=Object.hasOwn(spec,'routes')?[[],...explicitRoutes(spec.routes,names)]:[[],...names.map(n=>[n]),...names.flatMap(a=>names.filter(b=>b!==a).map(b=>[a,b]))]

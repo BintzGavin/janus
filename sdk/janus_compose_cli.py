@@ -135,7 +135,13 @@ def main(argv):
         if op in ('approve','diff','extend'):
             require(rest[1].isascii() and rest[1].isdigit(),'use a nonnegative index')
             rest[1]=int(rest[1])
-        if op=='extend':rest[2]=read(rest[2])
+        if op=='extend':
+            file=Path(rest[2])
+            request=read(file)
+            if type(request)is dict:
+                require(set(request)=={'routes','policies'} and type(request['policies'])is dict and all(type(p)is str and p for p in request['policies'].values()),'expected routes and policy paths')
+                request['policies']={k:str(file.parent/p)for k,p in request['policies'].items()}
+            rest[2]=request
         cfg=read(project)
         require(cfg.get('owner'),'expected original owner')
         r=run(cfg,op,rest,'--fresh'in opts)

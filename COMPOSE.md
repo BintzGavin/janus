@@ -111,9 +111,18 @@ janus compose extend project.json REVIEW_ID INDEX suffixes.json
 
 Row 0 remains the original live state. Row 1 is the exact selected candidate. The following rows append each suffix to its saved route, up to the existing 12-stage limit. Janus reads the frozen policy and score sources from the archived comparison, not their current disk versions, replays from the original base and checks that the selected candidate still matches its saved outcome. The new evidence records the parent review ID, evidence pin and index; another extension can use that new review. The original plan and policy files need not remain on disk. SQLite still requires its pinned application module to be available. JSON preserves the saved prefix-reuse setting; Python SDK callers may explicitly choose SQLite worker count.
 
-No intermediate route is adopted. To commit, approve an index from the new review. The ordinary revision and state checks apply; adoption changes the live business state once using the complete selected delta, and reversal restores its original fields. An intervening live edit, even at an unchanged revision, prevents further extension of the older base. This feature is for already-declared deterministic policy sources; it does not import newly authored policies into an old branch.
+No intermediate route is adopted. To commit, approve an index from the new review. The ordinary revision and state checks apply; adoption changes the live business state once using the complete selected delta, and reversal restores its original fields. An intervening live edit, even at an unchanged revision, prevents further extension of the older base. To test a newly authored policy against that same saved branch, use an object instead of the array:
 
-Python: `s.extend(review_id, index, suffixes, workers=4)` (omit workers for serial evaluation). JavaScript: `await s.extend(reviewId, index, suffixes)`. Run `python3 -BS qa/compose-extend.py` for both real persisted providers, or pass a trusted earlier checkout to verify compatibility with its archived comparison.
+```json
+{
+  "routes": [["dispatch"], ["replenish"], ["replenish", "reserve"]],
+  "policies": {"replenish": "replenish.mjs"}
+}
+```
+
+For a SQLite project, the path should point to a Python policy implementing the usual `run(db, app)` function. The CLI resolves paths relative to the suffix JSON file; SDK calls resolve supplied file paths normally. Use one to six new distinct names per extension, with at most 24 total archived names. Each new name must appear in a suffix. Janus archives the new policy's exact source alongside the original frozen programs. A new name cannot replace an existing one, and the original score, base and policy implementations remain frozen. The extended review is replayable even if the new source file later changes or disappears.
+
+Python: `s.extend(review_id, index, suffixes, workers=4)` (omit workers for serial evaluation). JavaScript: `await s.extend(reviewId, index, suffixes)`. Run `python3 -BS qa/compose-extend.py` and `python3 -BS qa/compose-new-policy.py` for both real persisted providers, or pass a trusted earlier checkout to verify compatibility with its archived comparison.
 
 ## Share common prefixes in pure JSON routes
 

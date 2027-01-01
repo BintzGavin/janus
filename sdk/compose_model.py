@@ -49,12 +49,22 @@ def explicit_routes(routes,names):
     return routes
 def extend_frozen(bundle,id,index,suffixes):
     require(type(index)is int and 0<index<len(bundle['variants']),'choose a saved non-current branch')
-    require(type(suffixes)is list and len(suffixes)<=63,'expected 1–63 suffix routes')
     prefix=bundle['variants'][index]['path']
     require(prefix and all(k in bundle['policies']for k in prefix),'invalid saved route')
-    extra=explicit_routes(suffixes,bundle['names'])
-    routes=explicit_routes([prefix,*[prefix+path for path in extra]],bundle['names'])
     frozen={k:bundle[k]for k in ('app','policies','names','base','revision','pairs','python')}
+    if type(suffixes)is dict:
+        request=suffixes
+        require(set(request)=={'routes','policies'} and type(request['policies'])is dict,'expected routes and policies')
+        fresh=request['policies']
+        require(1<=len(fresh)<=6 and len(frozen['names'])+len(fresh)<=24 and all(re.fullmatch('[a-z][a-z0-9_]*',k) and k!='current' and k not in frozen['policies'] and type(p)is str and p for k,p in fresh.items()),'expected 1–6 new policy names, at most 24 total')
+        suffixes=request['routes']
+        frozen['names']=[*frozen['names'],*fresh]
+        explicit_routes(suffixes,frozen['names'])
+        require(all(any(k in path for path in suffixes)for k in fresh),'every new policy must occur in a suffix')
+        frozen['policies']={**frozen['policies'],**{k:Path(p).read_text()for k,p in fresh.items()}}
+    require(type(suffixes)is list and len(suffixes)<=63,'expected 1–63 suffix routes')
+    extra=explicit_routes(suffixes,frozen['names'])
+    routes=explicit_routes([prefix,*[prefix+path for path in extra]],frozen['names'])
     return dict(frozen,routes=routes,extension=dict(review=id,pin=digest(bundle),index=index))
 def freeze(db,app_path,files,*,pairs=True,routes=None):
     source=Path(app_path).read_text()
