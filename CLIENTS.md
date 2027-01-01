@@ -602,3 +602,67 @@ For C11 and C++17 applications consuming saved Node Compose decisions, see
 The separate native handle uses the same trusted owner/configuration bridge,
 returns explicit keyed receipts, and requires reopening on an unconfirmed
 outcome. No native policy execution or new storage authority is introduced.
+
+### Read-only normalized SQLite views
+
+A declarative normalized table mapping can include a trusted main-schema SQL
+view as a read-only collection. This is useful when the application's decision
+needs context from an existing join, such as work-bay capacity and certification,
+without copying those rows into a separate staging table.
+
+Use `view` instead of `table` and specify an empty writable list. For example,
+the same configuration object is accepted by Node and Python:
+
+```json
+{
+  "view": "available_bays",
+  "scopeColumn": "workshop",
+  "scopeValue": "north",
+  "keyColumn": "id",
+  "fields": ["id", "capacity", "cert"],
+  "writable": []
+}
+```
+
+Keep the resource revision and writable collections mapped to ordinary main
+tables. A view can never be a revision target or a writable collection; no
+INSERT, UPDATE, DELETE or arbitrary SQL statement is issued against it. Existing
+scope, typed keys, unique row membership, size and portable scalar boundaries
+apply. Select stable, deterministic views with unique keys, supplied and
+controlled by the trusted application. Use INTEGER, TEXT and NULL values for
+cross-runtime portability.
+
+The mapping fingerprint includes the exact SQLite-stored definition of every
+view selected this way. On every transactional read/commit snapshot the provider
+checks the selected view still has that definition. Ordinary table-only mapping
+fingerprints and metadata are unchanged.
+
+The view's rows are part of the same projected state and atomic journal CAS.
+An independent capacity or certification edit with no revision bump still
+makes a previously prepared review stale. If the application changes a view
+definition, an existing handle refuses it and a newly configured handle cannot
+silently rebind the old journal. The selected view definition is pinned, not a
+recursive hash of every table or view it depends on; trust and schema management
+remain application concerns. Dependent view data still participates in exact
+state comparison. If the proposed ordinary-table mutation itself changes
+read-only view output, the exact post-write snapshot refuses and rolls back the
+application rows and journal. This is a stable read-context feature, not a
+computed-state update or an authorization policy.
+
+See [the joined workshop fixture](qa/view-projection-fixtures/view-schema.sql),
+`python3 -BS qa/sqlite-view-projection.py` and
+`node qa/sqlite-view-projection-controls.mjs` for real cross-runtime adoption,
+original-key recovery/reversal after committed child exits, view drift,
+duplicate keys, and dependent-view rollback.
+
+The installed source-package check also compiles the view, table and existing
+client TypeScript examples with strict checking when an installed TypeScript
+compiler is supplied:
+
+```sh
+TSC=/absolute/path/to/typescript/bin/tsc python3 -BS qa/sqlite-view-projection-package.py
+```
+
+It checks inferred projected fields and disallows writable view fields and
+mixed view/table selectors. This is compile-time API guidance; the runtime
+mapping and transaction checks remain authoritative.

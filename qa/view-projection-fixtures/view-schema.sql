@@ -1,0 +1,12 @@
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=FULL;
+CREATE TABLE janus_projection_journal(resource TEXT PRIMARY KEY,body TEXT NOT NULL) STRICT, WITHOUT ROWID;
+CREATE TABLE workshops(id TEXT PRIMARY KEY,revision INTEGER);
+CREATE TABLE repairs(workshop TEXT,id INTEGER,hours INTEGER,urgency INTEGER,bay TEXT,PRIMARY KEY(workshop,id));
+CREATE TABLE bays(workshop TEXT,id TEXT,capacity INTEGER,certificate_id INTEGER,PRIMARY KEY(workshop,id));
+CREATE TABLE certificates(id INTEGER PRIMARY KEY,label TEXT);
+CREATE VIEW available_bays AS SELECT b.workshop AS workshop,b.id AS id,b.capacity AS capacity,c.label AS cert FROM bays b JOIN certificates c ON c.id=b.certificate_id;
+INSERT INTO workshops VALUES('north',0),('south',0);
+INSERT INTO repairs VALUES('north',11,5,9,NULL),('north',12,2,3,NULL),('south',11,5,9,'Bay-Z');
+INSERT INTO bays VALUES('north','Bay-A',6,1),('south','Bay-Z',10,2);
+INSERT INTO certificates VALUES(1,'electrical'),(2,'mechanical');

@@ -89,11 +89,16 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
         tables = dict(query("SELECT name,type FROM pragma_table_list WHERE schema='main'"))
         used = set()
 
-        def verify_fields(table, cols):
+        def view_definition(view):
+            rows = query("SELECT sql FROM main.sqlite_schema WHERE type='view' AND name COLLATE BINARY = ? LIMIT 2", (view,))
+            check(len(rows) == 1 and _text(rows[0][0]), 'invalid main view definition')
+            return hashlib.sha256(rows[0][0].encode('utf-8')).hexdigest()
+
+        def verify_fields(table, cols, kind='table'):
             check(_name(table) and not table.lower().startswith('sqlite_')
                   and table.lower() != 'janus_projection_journal'
-                  and tables.get(table) == 'table' and table.lower() not in used,
-                  'expected distinct ordinary main tables')
+                  and tables.get(table) == kind and table.lower() not in used,
+                  'expected distinct main view' if kind == 'view' else 'expected distinct ordinary main tables')
             used.add(table.lower())
             actual = {r[1] for r in query('PRAGMA main.table_xinfo(' + _quote(table) + ')') if r[6] == 0}
             check(all(_name(c) and c in actual for c in cols) and len(set(cols)) == len(cols),
@@ -106,8 +111,9 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
         rev_write = 'UPDATE OR ABORT ' + rev_table + ' SET ' + _quote(rv['column']) + '=?' + rev_where
         mappings = []
         for field, c in collections.items():
-            check(_exact(c, ('table', 'scopeColumn', 'scopeValue', 'keyColumn', 'fields', 'writable'))
-                  and all(_name(c[k]) for k in ('table', 'scopeColumn', 'keyColumn'))
+            view = _exact(c, ('view', 'scopeColumn', 'scopeValue', 'keyColumn', 'fields', 'writable'))
+            check((view or _exact(c, ('table', 'scopeColumn', 'scopeValue', 'keyColumn', 'fields', 'writable')))
+                  and all(_name(c[k]) for k in ('view' if view else 'table', 'scopeColumn', 'keyColumn'))
                   and _key(c['scopeValue']) and type(c['fields']) is list
                   and 1 <= len(c['fields']) <= MAX_FIELDS
                   and all(_name(f) for f in c['fields']) and c['keyColumn'] in c['fields']
@@ -116,8 +122,12 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
                   and all(f != c['keyColumn'] and f in c['fields'] for f in c['writable']),
                   'invalid scoped collection mapping')
             m = {**c, 'field': field, 'fields': list(c['fields']), 'writable': list(c['writable'])}
-            verify_fields(m['table'], [m['scopeColumn'], *m['fields']])
-            table = 'main.' + _quote(m['table'])
+            check(not view or not m['writable'], 'view collections are read-only')
+            source = m['view'] if view else m['table']
+            verify_fields(source, [m['scopeColumn'], *m['fields']], 'view' if view else 'table')
+            if view:
+                m['viewDefinition'] = view_definition(source)
+            table = 'main.' + _quote(source)
             where = ' WHERE ' + _quote(m['scopeColumn']) + ' COLLATE BINARY = ?'
             m['read'] = ('SELECT ' + ','.join(map(_quote, m['fields'])) + ',' + _quote(m['scopeColumn'])
                          + ' FROM ' + table + where + ' ORDER BY ' + _quote(m['keyColumn'])
@@ -132,6 +142,8 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             state = {'revision': rev[0][1]}
             count = 0
             for m in mappings:
+                if 'view' in m:
+                    check(view_definition(m['view']) == m['viewDefinition'], 'projection view definition changed')
                 rows = query(m['read'], (m['scopeValue'],))
                 count += len(rows)
                 check(count <= MAX_ROWS, 'projection row limit exceeded')
@@ -169,7 +181,8 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             check(db.total_changes - before == len(pending) + 1, 'unexpected projection side-effect rows')
 
         descriptor = dict(resource=resource, revision=rv, collections=[
-            {**{k: m[k] for k in ('field', 'table', 'scopeColumn', 'scopeValue', 'keyColumn')},
+            {**{k: m[k] for k in ('field', 'scopeColumn', 'scopeValue', 'keyColumn')},
+             **({'view': m['view'], 'viewDefinition': m['viewDefinition']} if 'view' in m else {'table': m['table']}),
              'fields': sorted(m['fields']), 'writable': sorted(m['writable'])}
             for m in mappings])
         self._fingerprint = hashlib.sha256(raw(descriptor)).hexdigest()

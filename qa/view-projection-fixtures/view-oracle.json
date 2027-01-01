@@ -1,0 +1,1 @@
+{"winner":1,"index":2,"base":[[11,5,9,null],[12,2,3,null]],"adopted":[[11,5,9,null],[12,2,3,"Bay-A"]],"other":[[11,"Bay-Z"]],"capacityBefore":[{"id":"Bay-A","capacity":6,"cert":"electrical"}],"capacityAfter":[{"id":"Bay-A","capacity":4,"cert":"electrical"}]}

@@ -327,14 +327,25 @@ export const STORAGE_LIMIT: 8388608
 export type SQLiteTableScalar = string | number | null
 export interface SQLiteTableProjectionCollection {
   table:string
+  view?:never
   scopeColumn:string
   scopeValue:string|number
   keyColumn:string
   fields:readonly string[]
   writable:readonly string[]
 }
-export type SQLiteTableProjectionState<C extends Record<string,SQLiteTableProjectionCollection>> =
+export interface SQLiteViewProjectionCollection {
+  view:string
+  table?:never
+  scopeColumn:string
+  scopeValue:string|number
+  keyColumn:string
+  fields:readonly string[]
+  writable:readonly []
+}
+export type SQLiteProjectionCollection = SQLiteTableProjectionCollection | SQLiteViewProjectionCollection
+export type SQLiteTableProjectionState<C extends Record<string,SQLiteProjectionCollection>> =
   RevisionState & { [N in keyof C]: Array<Record<C[N]['fields'][number],SQLiteTableScalar>> }
-export function sqliteTableProjectionStore<const C extends Record<string,SQLiteTableProjectionCollection>>(
+export function sqliteTableProjectionStore<const C extends Record<string,SQLiteProjectionCollection>>(
   db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C}
 ):AsyncDocumentStorage<SQLiteTableProjectionState<C>,DocumentPair<SQLiteTableProjectionState<C>>&{resource:string;journal:string|null;readonly mappingFingerprint:string}>

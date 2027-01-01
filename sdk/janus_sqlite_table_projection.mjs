@@ -19,8 +19,15 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
  check(entries.length>=1&&entries.length<=MAX_COLLECTIONS&&entries.every(([n])=>name(n)&&!['revision','constructor','prototype'].includes(n)),'invalid projection collection names')
  const tables=new Map(db.prepare("SELECT name,type FROM pragma_table_list WHERE schema='main'").all().map(r=>[r.name,r.type]))
  const used=new Set()
- function fields(table,cols){
-  check(name(table)&&!/^sqlite_/i.test(table)&&table.toLowerCase()!=='janus_projection_journal'&&tables.get(table)==='table'&&!used.has(table.toLowerCase()),'expected distinct ordinary main tables')
+ let viewSQL
+ function viewDefinition(view){
+  viewSQL??=db.prepare("SELECT sql FROM main.sqlite_schema WHERE type='view' AND name COLLATE BINARY = ? LIMIT 2")
+  const rows=viewSQL.all(view)
+  check(rows.length===1&&typeof rows[0].sql==='string'&&rows[0].sql.isWellFormed(),'invalid main view definition')
+  return createHash('sha256').update(rows[0].sql).digest('hex')
+ }
+ function fields(table,cols,kind='table'){
+  check(name(table)&&!/^sqlite_/i.test(table)&&table.toLowerCase()!=='janus_projection_journal'&&tables.get(table)===kind&&!used.has(table.toLowerCase()),kind==='view'?'expected distinct main view':'expected distinct ordinary main tables')
   used.add(table.toLowerCase())
   const actual=new Set(db.prepare('PRAGMA main.table_xinfo('+quote(table)+')').all().filter(r=>r.hidden===0||r.hidden===0n).map(r=>r.name))
   check(cols.every(c=>name(c)&&actual.has(c))&&unique(cols),'invalid projection columns')
@@ -30,10 +37,14 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
  const revRead=db.prepare('SELECT '+quote(rv.keyColumn)+' AS "__key", '+quote(rv.column)+' AS "__rev" FROM main.'+quote(rv.table)+' WHERE '+quote(rv.keyColumn)+' COLLATE BINARY = ? LIMIT 2')
  const revWrite=db.prepare('UPDATE OR ABORT main.'+quote(rv.table)+' SET '+quote(rv.column)+'=? WHERE '+quote(rv.keyColumn)+' COLLATE BINARY = ?')
  const mappings=entries.map(([field,c])=>{
-  check(exact(c,['table','scopeColumn','scopeValue','keyColumn','fields','writable'])&&name(c.table)&&name(c.scopeColumn)&&name(c.keyColumn)&&key(c.scopeValue)&&Array.isArray(c.fields)&&c.fields.length>=1&&c.fields.length<=MAX_FIELDS&&c.fields.includes(c.keyColumn)&&Array.isArray(c.writable)&&unique(c.writable)&&c.writable.every(f=>f!==c.keyColumn&&c.fields.includes(f)),'invalid scoped collection mapping')
+  const view=exact(c,['view','scopeColumn','scopeValue','keyColumn','fields','writable'])
+  check((view||exact(c,['table','scopeColumn','scopeValue','keyColumn','fields','writable']))&&name(view?c.view:c.table)&&name(c.scopeColumn)&&name(c.keyColumn)&&key(c.scopeValue)&&Array.isArray(c.fields)&&c.fields.length>=1&&c.fields.length<=MAX_FIELDS&&c.fields.includes(c.keyColumn)&&Array.isArray(c.writable)&&unique(c.writable)&&c.writable.every(f=>f!==c.keyColumn&&c.fields.includes(f)),'invalid scoped collection mapping')
   const m={...c,fields:[...c.fields],writable:[...c.writable],field}
-  fields(m.table,[m.scopeColumn,...m.fields])
-  const table='main.'+quote(m.table),where=quote(m.scopeColumn)+' COLLATE BINARY = ?'
+  check(!view||m.writable.length===0,'view collections are read-only')
+  const source=view?m.view:m.table
+  fields(source,[m.scopeColumn,...m.fields],view?'view':'table')
+  if(view)m.viewDefinition=viewDefinition(source)
+  const table='main.'+quote(source),where=quote(m.scopeColumn)+' COLLATE BINARY = ?'
   m.read=db.prepare('SELECT '+m.fields.map(quote).join(',')+','+quote(m.scopeColumn)+' AS "__scope" FROM '+table+' WHERE '+where+' ORDER BY '+quote(m.keyColumn)+' COLLATE BINARY LIMIT '+(MAX_ROWS+1))
   m.write=m.writable.length?db.prepare('UPDATE OR ABORT '+table+' SET '+m.writable.map(f=>quote(f)+'=?').join(',')+' WHERE '+where+' AND '+quote(m.keyColumn)+' COLLATE BINARY = ?'):null
   return m
@@ -44,6 +55,7 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
   check(rev.length===1&&rev[0].__key===rv.key&&num(rev[0].__rev),'invalid revision row')
   const state={revision:rev[0].__rev};let count=0
   for(const m of mappings){
+   if(m.view!==undefined)check(viewDefinition(m.view)===m.viewDefinition,'projection view definition changed')
    const rows=m.read.all(m.scopeValue),keys=new Set();count+=rows.length
    check(count<=MAX_ROWS,'projection row limit exceeded')
    state[m.field]=rows.map(r=>{
@@ -75,7 +87,7 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
  // Field and SET declaration order is immaterial; collection execution order
  // can affect SQL constraints, so retain it. Typed keys stay typed in raw().
  const binding={schema:'janus.sqlite-table-projection/1',fingerprint:createHash('sha256').update(raw({
-  resource,revision:rv,collections:mappings.map(m=>({field:m.field,table:m.table,scopeColumn:m.scopeColumn,scopeValue:m.scopeValue,keyColumn:m.keyColumn,fields:[...m.fields].sort(),writable:[...m.writable].sort()}))
+  resource,revision:rv,collections:mappings.map(m=>({field:m.field,...(m.view===undefined?{table:m.table}:{view:m.view,viewDefinition:m.viewDefinition}),scopeColumn:m.scopeColumn,scopeValue:m.scopeValue,keyColumn:m.keyColumn,fields:[...m.fields].sort(),writable:[...m.writable].sort()}))
  })).digest('hex')}
  const store=sqliteProjectionStore(db,{resource,readState,writeState})
  const matches=m=>exact(m,['schema','fingerprint'])&&m.schema===binding.schema&&m.fingerprint===binding.fingerprint
