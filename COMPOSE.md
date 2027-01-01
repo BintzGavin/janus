@@ -59,6 +59,10 @@ The recipient must supply a synchronous compatibility predicate checking the act
 
 [Native portable-policy qualification](qa/compose-portable.mjs) replays repair scheduling after deleting its source files and compares a different repair population on four backends. The receiving application independently checks units and the shape of job data, and confirms the new schedules, receipt isolation, adoption/reversal, stale rejection, and durable reopen for file/SQLite.
 
+## Consume a saved JSON decision from Python
+
+A native Python application can inspect, adopt, reverse and recover a previously evaluated Node Compose decision on the same cooperating owner and journal. It uses stored evidence and does not execute JavaScript. See [the cross-language saved-decision guide](CROSS-JSON-DECISIONS.md).
+
 ## First use
 
 For a source checkout, first set `J` to the absolute path to `sdk/janus` from the clone root and create a scratch directory. For an installed release kit, set `J` to the absolute path to `local/current/janus`. All examples below use that launcher. Each creates a **new** folder with editable source files, a local application, its project descriptor and a first review. No network or external action is involved.

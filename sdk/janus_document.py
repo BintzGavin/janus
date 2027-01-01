@@ -149,7 +149,9 @@ class DocumentProvider(Methods):
             sync(edit(state))
             v=self.view(state);check(v[self.clock]==before+1,'expected exactly one revision');return v
         return self._transaction(True,change)
-    def _request(self,op,*args):
+    def _request(self,op,*args,_receipt=False,_history_check=None):
+        check(not _receipt or op in ('approveKeyed','undoKeyed'),'receipt requires a keyed decision')
+        check(_history_check is None or op=='history','review check requires history')
         arities={'state':(0,),'history':(0,),'inspect':(1,),'review':(2,3),'resume':(0,),'approve':(2,),'approveKeyed':(3,),'undo':(1,),'undoKeyed':(3,)}
         check(len(args)in arities.get(op,()),'invalid operation or arity')
         def handle(state,rows):
@@ -169,6 +171,9 @@ class DocumentProvider(Methods):
             if op=='history':
                 history=[]
                 for j,r in enumerate(rows):
+                    if _history_check:
+                        check(r['plan']['owner']==self.owner and digest(r['plan'])==r['id'],'unknown or damaged decision')
+                        _history_check(dict(**result(r),owner=self.owner,**(dict(requests=r['native'])if 'native'in r else {}),inputs=r['plan']['inputs'],before=r['before'],adopt=r.get('adopt'),undo=r.get('undo')))
                     superseded=status(r)=='prepared'and j<len(rows)-1
                     history.append(dict(**card(r),superseded=superseded,displayStatus='superseded'if superseded else status(r),winner=r['winner'],metric=r['metric'],order=r['order'],value=None if r['winner']is None else r['plan']['quotes'][r['winner']][r['metric']]))
                 return history
@@ -197,13 +202,13 @@ class DocumentProvider(Methods):
             p=r['plan']
             if undo:
                 check('adopt'in r,'nothing committed')
-                if r.get('undo'):return result(r)
+                if r.get('undo'):return r['undo'] if _receipt else result(r)
                 check(raw(self.view(state))==raw(r['adopt']['state']),'later changes prevent undo')
                 choice=quote=None;sync(self.app.undo(state))
             else:
                 i=args[1];check(num(i)and i<len(p['quotes'])and p['quotes'][i][self.gate]is True,'ineligible selection')
                 if r.get('adopt'):
-                    check(r['index']==i,'different selection');return result(r)
+                    check(r['index']==i,'different selection');return r['adopt'] if _receipt else result(r)
                 choice,quote=p['inputs'][i],p['quotes'][i]
                 check(raw(self.quote(state,choice))==raw(quote),'projection changed')
                 sync(self.app.apply(state,copy.deepcopy(choice)));r['index']=i
@@ -211,7 +216,7 @@ class DocumentProvider(Methods):
             check(v[self.clock]==base+1,'expected exactly one revision')
             if undo:check(raw(v)==raw({**r['before'],self.clock:base+1}),'undo did not restore application view')
             receipt=dict(id=token(),key=('hu'if undo else'ha')+r['id'][:30],base=base,state=v,input=choice,quote=quote,parent=r['adopt']['id']if undo else None)
-            raw(receipt);r[action]=receipt;return result(r)
+            raw(receipt);r[action]=receipt;return receipt if _receipt else result(r)
         return self._transaction(op in ('review','resume','approve','approveKeyed','undo','undoKeyed'),handle)
 
 def document_provider(storage,app,**options):
