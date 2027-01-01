@@ -3,3 +3,8 @@ JANUS_LOCAL_1 {
             janus_inspect; janus_approve; janus_recover; janus_undo;
     local: *;
 };
+JANUS_COMPOSE_1 {
+    global: janus_compose_open; janus_compose_close; janus_compose_state;
+            janus_compose_inspect; janus_compose_evidence; janus_compose_approve;
+            janus_compose_recover; janus_compose_undo;
+} JANUS_LOCAL_1;

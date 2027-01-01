@@ -1,6 +1,7 @@
 #include "janus.h"
 #include "value.hpp"
 #include "resident_wire.hpp"
+#include "compose_child.hpp"
 extern "C" {
 #include "wire.h"
 }
@@ -233,5 +234,89 @@ janus_reply janus_recover(janus_session*s,const char*id,const char*action,const 
     return call(s,"inspect",[&]{
         S a=input(action);check(a=="adopt"||a=="undo");key(k);return A{hexid(input(id))};
     },action,k);
+}
+}
+
+struct janus_compose_session {
+    S launcher,config,owner,text;
+    bool active=true;
+};
+namespace {
+S compose_key(const char*k){
+    S s=key(k);
+    check(std::all_of(s.begin(),s.end(),[](unsigned char c){return c>=32&&c<=126;}));
+    return s;
+}
+void compose_receipt(const J&v,const A&args,const S&op,janus_reply&r){
+    const S id=args[0].str();
+    const S action=op=="approve"?"adopt":op=="undo"?"undo":args[1].str();
+    const bool undo=action=="undo";
+    copyid(r.review,id);copyid(r.receipt,v.at("id").str());
+    check(v.at("key").str()==(undo?"hu":"ha")+id.substr(0,30));
+    int64_t base=v.at("base").num();check(base>=0&&base<limit);
+    check(v.at("state").at("revision").num()==base+1);
+    if(undo){
+        check(empty(v.at("input"))&&empty(v.at("quote")));
+        copyid(r.parent,v.at("parent").str());check(S(r.receipt)!=S(r.parent));
+        if(op=="undo")check(v.at("parent")==args[3]);
+    }else{
+        check(empty(v.at("parent")));
+        auto idx=v.at("input").at("index").num();check(idx>=0&&idx<256);
+        hexid(v.at("input").at("pin").str());
+        check(std::get<bool>(v.at("quote").at("eligible").v));
+        if(op=="approve")check(idx==args[1].num());
+    }
+}
+template<class Make> janus_reply compose_call(janus_compose_session*s,const char*op,Make make){
+    if(!s||!s->active)return fail(JANUS_CLOSED,"open a new saved-decision session with the original owner");
+    bool dispatched=false;
+    try{
+        const A args=make();S name(op);
+        S line=J(J::Object{{"op",name},{"args",args}}).dump()+"\n";
+        check(line.size()<=janus::resident_limit);
+        dispatched=true;s->active=false;
+        S row=janus::compose_exchange(s->launcher,s->config,s->owner,line);
+        utf8(row);J reply=J::parse(row);validate(reply);
+        check(reply.obj().size()==3&&reply.at("owner").str()==s->owner&&reply.at("op").str()==name);
+        const J& v=reply.at("result");janus_reply r{};r.winner=-1;
+        if(name=="state")check(v.at("revision").num()>=0);
+        else if(name=="inspect"){
+            check(v.at("owner").str()==s->owner&&v.at("id")==args[0]);
+            resident_review_fields(v,args,name);
+            copyid(r.review,v.at("id").str());hexid(v.at("pin").str());
+            if(!empty(v.at("winner")))r.winner=(int)v.at("winner").num();
+            if(!empty(v.at("receipt")))copyid(r.receipt,v.at("receipt").str());
+        }else if(name=="evidence"){
+            check(v.at("spec").at("schema").str()=="compose.json/1"&&!v.at("variants").arr().empty());
+            copyid(r.review,args[0].str());
+        }else compose_receipt(v,args,name,r);
+        s->text=v.dump();r.text=s->text.c_str();s->active=true;return r;
+    }catch(...){
+        if(!dispatched)return fail(JANUS_INVALID,"invalid saved-decision arguments, not sent");
+        return fail(JANUS_UNCONFIRMED,"unconfirmed saved decision; stop writes and inspect or recover on original owner");
+    }
+}
+}
+extern "C" {
+int janus_compose_open(janus_compose_session **out,const char*l,const char*c,const char*owner){
+    if(!out)return JANUS_INVALID;*out=nullptr;
+    try{
+        auto s=std::make_unique<janus_compose_session>();s->launcher=input(l);s->config=input(c);s->owner=input(owner);
+        check(s->launcher[0]=='/'&&s->config[0]=='/'&&s->launcher.size()<=4096&&s->config.size()<=4096&&s->owner.size()<=4096);
+        *out=s.release();return JANUS_OK;
+    }catch(...){return JANUS_INVALID;}
+}
+void janus_compose_close(janus_compose_session*s){delete s;}
+janus_reply janus_compose_state(janus_compose_session*s){return compose_call(s,"state",[]{return A{};});}
+janus_reply janus_compose_inspect(janus_compose_session*s,const char*id){return compose_call(s,"inspect",[&]{return A{hexid(input(id))};});}
+janus_reply janus_compose_evidence(janus_compose_session*s,const char*id){return compose_call(s,"evidence",[&]{return A{hexid(input(id))};});}
+janus_reply janus_compose_approve(janus_compose_session*s,const char*id,int index,const char*k){
+    return compose_call(s,"approve",[&]{check(index>=0&&index<256);return A{hexid(input(id)),index,compose_key(k)};});
+}
+janus_reply janus_compose_recover(janus_compose_session*s,const char*id,const char*action,const char*k){
+    return compose_call(s,"recover",[&]{S a=input(action);check(a=="adopt"||a=="undo");return A{hexid(input(id)),a,compose_key(k)};});
+}
+janus_reply janus_compose_undo(janus_compose_session*s,const char*id,const char*k,const char*approval,const char*parent){
+    return compose_call(s,"undo",[&]{S a=compose_key(k),b=compose_key(approval);check(a!=b);return A{hexid(input(id)),a,b,hexid(input(parent),32)};});
 }
 }

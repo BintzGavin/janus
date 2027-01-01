@@ -596,3 +596,9 @@ use the separate [native saved-decision module](NATIVE-TYPED.md#native-portal-sa
 It opens only an existing owner through the configured trusted executable
 or HTTP storage adapter; policy evaluation and explicit comparison remain
 with the Node application.
+
+For C11 and C++17 applications consuming saved Node Compose decisions, see
+[native saved Compose decisions](BRIDGE.md#native-saved-compose-decisions).
+The separate native handle uses the same trusted owner/configuration bridge,
+returns explicit keyed receipts, and requires reopening on an unconfirmed
+outcome. No native policy execution or new storage authority is introduced.

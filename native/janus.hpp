@@ -144,5 +144,61 @@ public:
     }
 };
 
+// Saved Compose decisions, separate from the supervised legacy session.
+class ComposeSession {
+    struct Deleter {void operator()(janus_compose_session* s) const noexcept {janus_compose_close(s);}};
+    std::unique_ptr<janus_compose_session,Deleter> handle_;
+    Code open_code_=Code::closed;
+    static bool input(std::string_view v) noexcept{return !v.empty()&&v.size()<=1048576&&v.find('\0')==std::string_view::npos;}
+    static Reply invalid(){return {Code::invalid,-1,{},{},{},"invalid input (not sent)"};}
+    static Reply closed(){return {Code::closed,-1,{},{},{},"open a new session with the original owner"};}
+    template<class Call> Reply invoke(Call&& call){
+        if(!handle_)return closed();
+        try {
+            const janus_reply r=call(handle_.get());
+            Reply out{static_cast<Code>(r.code),r.winner,r.review,r.receipt,r.parent,r.text?r.text:""};
+            if(out.code!=Code::ok&&out.code!=Code::invalid)close();
+            return out;
+        }catch(...){close();throw;}
+    }
+public:
+    ComposeSession() noexcept=default;
+    ComposeSession(const ComposeSession&)=delete;ComposeSession& operator=(const ComposeSession&)=delete;
+    ComposeSession(ComposeSession&& other) noexcept:handle_(std::move(other.handle_)),open_code_(std::exchange(other.open_code_,Code::closed)){}
+    ComposeSession& operator=(ComposeSession&& other) noexcept {
+        if(this!=&other){handle_=std::move(other.handle_);open_code_=std::exchange(other.open_code_,Code::closed);}return *this;
+    }
+    [[nodiscard]] static ComposeSession open(std::string_view launcher,std::string_view config,std::string_view owner){
+        ComposeSession result;
+        if(!input(launcher)||!input(config)||!input(owner)||launcher.front()!='/'||config.front()!='/'){result.open_code_=Code::invalid;return result;}
+        const std::string l(launcher),c(config),o(owner);janus_compose_session* raw=nullptr;
+        result.open_code_=static_cast<Code>(janus_compose_open(&raw,l.c_str(),c.c_str(),o.c_str()));result.handle_.reset(raw);return result;
+    }
+    [[nodiscard]] Code open_code()const noexcept{return open_code_;}
+    [[nodiscard]] bool has_handle()const noexcept{return bool(handle_);}
+    void close()noexcept{handle_.reset();}
+    [[nodiscard]] Reply state(){return invoke(janus_compose_state);}
+    [[nodiscard]] Reply inspect(std::string_view review){
+        if(!handle_)return closed();if(!input(review))return invalid();std::string r(review);
+        return invoke([&](auto s){return janus_compose_inspect(s,r.c_str());});
+    }
+    [[nodiscard]] Reply evidence(std::string_view review){
+        if(!handle_)return closed();if(!input(review))return invalid();std::string r(review);
+        return invoke([&](auto s){return janus_compose_evidence(s,r.c_str());});
+    }
+    [[nodiscard]] Reply approve(std::string_view review,int index,std::string_view approval){
+        if(!handle_)return closed();if(!input(review)||!input(approval))return invalid();
+        std::string r(review),a(approval);return invoke([&](auto s){return janus_compose_approve(s,r.c_str(),index,a.c_str());});
+    }
+    [[nodiscard]] Reply recover(std::string_view review,Action action,std::string_view key){
+        if(!handle_)return closed();if(!input(review)||!input(key)||(action!=Action::adopt&&action!=Action::undo))return invalid();
+        std::string r(review),k(key);return invoke([&](auto s){return janus_compose_recover(s,r.c_str(),action==Action::adopt?"adopt":"undo",k.c_str());});
+    }
+    [[nodiscard]] Reply undo(std::string_view review,UndoKeys keys,std::string_view original_receipt){
+        if(!handle_)return closed();if(!input(review)||!input(keys.reversal)||!input(keys.approval)||!input(original_receipt))return invalid();
+        std::string r(review),u(keys.reversal),a(keys.approval),p(original_receipt);
+        return invoke([&](auto s){return janus_compose_undo(s,r.c_str(),u.c_str(),a.c_str(),p.c_str());});
+    }
+};
 } // namespace janus::local
 #endif

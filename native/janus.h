@@ -34,6 +34,22 @@ janus_reply janus_undo(janus_session *, const char *review, const char *undo_key
                        const char *approval_key);
 janus_reply janus_recover(janus_session *, const char *review,
                           const char *action, const char *key);
+/* Saved Compose decisions: trusted absolute launcher/config and pinned owner.
+   Open validates local arguments only; each operation independently checks
+   the original owner through the existing saved-decision bridge.
+   Calls are serial; reply text is borrowed until next call or close.
+   An unconfirmed call closes the logical handle; never redispatch a write. */
+typedef struct janus_compose_session janus_compose_session;
+int janus_compose_open(janus_compose_session **out,const char *absolute_launcher,
+                       const char *absolute_config,const char *expected_owner);
+void janus_compose_close(janus_compose_session *);
+janus_reply janus_compose_state(janus_compose_session *);
+janus_reply janus_compose_inspect(janus_compose_session *,const char *review);
+janus_reply janus_compose_evidence(janus_compose_session *,const char *review);
+janus_reply janus_compose_approve(janus_compose_session *,const char *review,int index,const char *approval_key);
+janus_reply janus_compose_recover(janus_compose_session *,const char *review,const char *action,const char *key);
+janus_reply janus_compose_undo(janus_compose_session *,const char *review,const char *undo_key,
+                               const char *approval_key,const char *original_receipt);
 #ifdef __cplusplus
 }
 #endif

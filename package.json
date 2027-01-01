@@ -52,6 +52,15 @@
     "sdk/janus_resident_typed.portal",
     "sdk/janus_storage_handler.portal",
     "sdk/janus_compose_decision.portal",
-    "NATIVE-TYPED.md"
+    "NATIVE-TYPED.md",
+    "BRIDGE.md",
+    "native/build.sh",
+    "native/*.h",
+    "native/*.hpp",
+    "native/*.cpp",
+    "native/*.c",
+    "native/api.map",
+    "examples/c-compose-decision/*.c",
+    "examples/c-compose-decision/*.cpp"
   ]
 }

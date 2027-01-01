@@ -14,7 +14,7 @@ cc -std=c11 -I"$WORK/client" "$REPO/examples/bridge/history.c" \
   -L"$WORK/client" -l:libjanus_local.so.1 -Wl,-rpath,"$WORK/client" -o "$WORK/history"
 ```
 
-The build uses a new output directory and produces `janus.h` and `libjanus_local.so.1`, exposing the ten existing public C functions and the additive resident opener. It performs no installation or download. The library depends on the host C/C++ runtime; this is not a cross-platform binary guarantee. To read history for an existing cooperating service, pass its trusted descriptor path and independently saved owner ID:
+The build uses a new output directory and produces `janus.h` and `libjanus_local.so.1`, exposing the existing local and resident C functions plus the separate saved Compose decision API. It performs no installation or download. The library depends on the host C/C++ runtime; this is not a cross-platform binary guarantee. To read history for an existing cooperating service, pass its trusted descriptor path and independently saved owner ID:
 
 ```sh
 "$WORK/history" "$TARGET" "$OWNER"
@@ -82,6 +82,78 @@ if (!review.ok()) return 1;
 
 Call `approve`, `inspect`, `recover`, `undo`, `state`, `history` or `resume` with explicit arguments. A reply is confirmed only if `ok()` is true. No method retries or reopens a session. On a remote refusal, unconfirmed reply or missing receipt the logical handle closes; reconnect through a new supervisor pinned to the same original owner. A missing receipt is not proof that a write failed. The wrapper rejects embedded NUL in C-string inputs before dispatch. An invalid argument does not itself close a live session. Exceptions while copying a dispatched response also close the handle; stop writes and recover using the original key. `open_code()` reports the original open operation, and `has_handle()` reports only a local logical handle, not provider reachability.
 
-Use one resident session per supervised process, serialize all calls, and move or destroy it on the owning thread. Standard input/output remains reserved for protocol traffic; the existing supervisor owns and reaps child processes. The C++ wrapper does not authenticate arbitrary pipes, spawn its own server, or add network access. It is source-only Linux GNU qualification; the C socket path is unchanged and no C++ socket or cross-platform package is claimed. The npm and Python source package boundaries and C ABI exports are unchanged.
+Use one resident session per supervised process, serialize all calls, and move or destroy it on the owning thread. Standard input/output remains reserved for protocol traffic; the existing supervisor owns and reaps child processes. The C++ wrapper does not authenticate arbitrary pipes, spawn its own server, or add network access. It is source-only Linux GNU qualification; the C socket path is unchanged and no C++ socket or cross-platform package is claimed. The resident functions retain their original C ABI symbol version; the separate saved-decision interface below is additive.
 
 Run `python3 -BS qa/native-cpp-resident.py` to build both the existing C and new C++ operator and run independently checked registered JSON and SQLite repair lifecycles, including move ownership, preserved response text, invalid NUL input, wrong owner, no receipt, a corrupt post-commit response and separate keyed recovery/undo. This exercises the actual C bridge and supervisor rather than a simulated transport.
+
+## Native saved Compose decisions
+
+Existing C11 and C++17 applications can also operate on a saved Compose
+decision from an application-owned asynchronous document store. Compare in
+the existing Node Compose client. Record the original owner, exact review,
+chosen index and request key in application storage before approving. The
+native saved-decision API never runs JavaScript policies, enrolls a new owner,
+or automatically approves the winner.
+
+Build the native library as above. It now exports the additive
+`janus_compose_*` functions under `JANUS_COMPOSE_1`; existing
+`JANUS_LOCAL_1` symbols and the library SONAME remain unchanged. The
+native source and C/C++ examples are also included in the offline npm
+source package, without compiled artifacts.
+
+```c
+janus_compose_session *s = NULL;
+if (janus_compose_open(&s, launcher, config, original_owner) != JANUS_OK)
+    return 1;
+janus_reply review = janus_compose_inspect(s, review_id);
+if (review.code != JANUS_OK) { janus_compose_close(s); return 1; }
+/* Explicitly select and persist the index and key before approval. */
+janus_reply adoption = janus_compose_approve(s, review_id, selected_index, approval_key);
+/* Copy adoption.receipt and text before the next call or close. */
+janus_compose_close(s);
+```
+
+The `launcher` and `config` are trusted absolute paths. The config uses
+the existing `janus.compose-decision/1` schema (executable or explicit HTTP
+storage, described in [native saved decisions](NATIVE-TYPED.md#native-portal-saved-compose-decisions)).
+Open validates local arguments only; each operation independently checks the
+original owner through the existing bridge. The C++17 wrapper
+`janus::local::ComposeSession` gives owning `Reply` values and explicit
+`Action` and `UndoKeys` arguments.
+
+Use `janus_compose_state`, `janus_compose_inspect`,
+`janus_compose_evidence`, `janus_compose_approve`, `janus_compose_recover`,
+and `janus_compose_undo`. Undo takes both the original approval key and
+receipt ID. No method retries. On an unconfirmed outcome, the logical
+handle closes; reopen with the original owner and recover the original
+key. A missing receipt or failed recovery is unconfirmed, not evidence
+that a write did not commit. The trusted bridge verifies archived policy
+evidence and ownership; the C client checks result framing, operation,
+owner, review/action and selected index or reversal parent where present. The
+bridge checks the original request key and archived evidence; they are not
+independently recomputed by the C client.
+It does not independently authenticate the executable or reevaluate policy.
+
+The Linux GNU implementation uses a direct `posix_spawn` (including GNU
+`posix_spawn_file_actions_addclosefrom_np`), no shell command construction,
+nonblocking concurrent pipes, a five-second monotonic exchange budget,
+1 MiB request/reply and 64 KiB diagnostic bounds, required EOF and clean
+exit. The launcher receives only `PATH=/usr/bin:/bin` and `LANG=C.UTF-8`;
+ambient loader, Python path and credential variables are not inherited. Only
+its three protocol descriptors are inherited. Use an absolute, trusted
+launcher that directly selects an installed interpreter when a different
+Python executable is required. The existing Python bridge supervises
+its own storage children. Timeout cleanup kills and reaps the direct child
+and signals its process group. Detached descendants and system-call
+scheduling are not hard-time-bounded guarantees. No stderr content from
+the provider is returned. Serialize use on an owning thread; the application must allow the library to reap
+its own direct child (do not consume its status in a global child reaper).
+
+Compile and link [the C example](examples/c-compose-decision/client.c) or
+[the C++ example](examples/c-compose-decision/client.cpp) as in the source
+build above. Run `python3 -BS qa/native-c-compose-decision.py` for a real
+normalized SQLite maintenance backlog, deliberate nonwinning selection,
+actual pre-/post-commit failures, wrong owner/parent and exact original-key
+recovery and reversal. The Python source wheel already carries the bridge;
+a trusted launcher may forward its arguments to the installed
+`swirlcreative_janus_source.janus_compose_decision_cli` module.
