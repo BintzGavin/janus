@@ -97,3 +97,21 @@ Python document provider. The awaitable Python wrapper, like the Node SQLite
 adapter, performs blocking local SQLite I/O. Equivalent application callback
 contracts share the same provider journal and receipt format; the Python/Node
 cross-runtime repair fixture verifies this without a JSON business-state row.
+
+## Application storage in another language
+
+`executableDocumentStore` connects Compose to a trusted local application executable without requiring the application to implement JavaScript storage callbacks. The application owns its storage transaction and journal; Janus still evaluates trusted JavaScript policy modules and never chooses or approves a mutation for you.
+
+```js
+import {asyncDocumentSession, executableDocumentStore} from '@swirlcreative/janus/compose'
+const storage=executableDocumentStore('/absolute/path/to/my-storage-program',['--resource','warehouse-west'])
+const session=await asyncDocumentSession(storage,{create:true})
+// Save session.owner independently. Reopen with {owner: savedOwner}, not {create:true}.
+// Compare trusted policies, inspect evidence, explicitly approve an eligible index.
+```
+
+The adapter runs the exact executable and argument array directly (no shell), once for each storage exchange. The executable reads one UTF-8 JSON line to EOF and writes exactly one JSON response line to stdout, then exits successfully. Requests are `{"op":"read","args":[]}` and `{"op":"commit","args":[prior,next]}`. A read returns `{"result":{"state":{...},"meta":{...},...}}`; omit meta before enrollment. Extra snapshot fields can carry opaque CAS identity. Preserve all prior fields when checking the exact state/journal, not just revision. A commit result `{"result":true}` means the requested business state and opaque Janus metadata were durably committed together in one transaction; `{"result":false}` means definitely not published. Exit nonzero, missing/invalid/oversized reply or timeout throws. The SDK stops writes on an uncertain session; reopen with the original owner and recover the original key, never automatically repeat a mutation. Keep the owner and decision intent independently as in the existing recovery guide.
+
+Each request and reply is capped at 8 MiB including newline; stderr is capped at 64 KiB and is not sent back to the caller. The default 5-second deadline covers the process exchange and clean exit; `timeoutMs` can be 1–60000. Linux only, explicit absolute executable path, direct argv, minimal PATH/LANG environment. Use only trusted executable and policy code. This is not arbitrary process capture, remote authentication or a sandbox. Do not detach descendants or let them outlive the exchange. The outer response object must have exactly one literal result member; contradictory duplicate acknowledgements are rejected. The application must implement exact CAS, durability and all relevant projection invariants; no distributed transaction or automatic database driver is implied. One process per exchange trades startup overhead for simple integration.
+
+The included [warehouse storage executable](examples/executable-storage/warehouse.py) uses Python's SQLite library over normalized application tables and a transactionally committed journal. Run `node qa/executable-storage.mjs` from the checkout to exercise independent writer conflict, exact compare evidence, process loss before and after commit, recovery and undo.

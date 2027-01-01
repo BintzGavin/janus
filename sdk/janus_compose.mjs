@@ -92,3 +92,5 @@ export {asyncDocumentSession} from './compose_async.mjs'
 export {compareScenarios} from './compose_scenarios.mjs'
 
 export {sqliteProjectionStore} from "./janus_sqlite_projection.mjs"
+
+export {executableDocumentStore} from './janus_executable_store.mjs'
