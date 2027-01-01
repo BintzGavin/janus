@@ -1,3 +1,5 @@
+import { DecisionJournal } from '@swirlcreative/janus/intents'
+import type { Intent,RegisteredTarget,JournalConnection } from '@swirlcreative/janus/intents'
 import { version } from '@swirlcreative/janus'
 import type { SQLiteDocumentConnection } from '@swirlcreative/janus'
 import {
@@ -23,7 +25,7 @@ function must(ok: unknown, message: string): asserts ok {
 export async function exercise(
   plan: string, file: string, db: SQLiteDocumentConnection, removeSources: () => void
 ): Promise<void> {
-  must(version === '0.2.0-rc.15', 'root package export')
+  must(version === '0.2.0-rc.16', 'root package export')
   const initial: SourceState = { revision: 0, stock: 10, tag: 'source' }
   const target: RecipientState = { revision: 4, stock: 20, site: 'warehouse' }
   const source: SourceSession = memorySession<SourceState, Metric, 'stock'>(initial)
@@ -220,3 +222,23 @@ function negativeChecks(
   void bad; void draft; void cost; void state; void promise; void raw; void closing; void wrongSession
 }
 void negativeChecks
+
+// Static type controls for the installed durable Node/Python decision journal.
+async function journalTypes(db: JournalConnection) {
+  const j = new DecisionJournal(db, {create:true})
+  const target: RegisteredTarget = {schema:'janus.target/1',owner:'test-owner',project:'/local/project'}
+  const staged: Intent = j.recordAdoption(target,'a'.repeat(64),0,{key:'choice'})
+  const confirmed: Intent = await j.dispatch(staged.id)
+  const recovered: Intent = await j.reconcile(staged.id)
+  const reversal: Intent = j.recordUndo(confirmed.id,{key:'undo'})
+  // @ts-expect-error service socket is outside the registered-project journal scope
+  j.recordAdoption({schema:'janus.target/1',owner:'test',socket:'/local/service'},'a',0)
+  // @ts-expect-error the Node journal requires a pinned registered target, not filename
+  j.recordAdoption('/local/descriptor.json','a',0)
+  // @ts-expect-error index is numeric
+  j.recordAdoption(target,'a','0')
+  // @ts-expect-error request key is a string
+  j.recordAdoption(target,'a',0,{key:1})
+  void recovered; void reversal
+}
+void journalTypes

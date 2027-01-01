@@ -53,7 +53,7 @@ npm pack --offline --ignore-scripts --pack-destination "$OUT"
 
 # From your application directory:
 npm install --offline --ignore-scripts --no-audit --no-fund \
-  "$OUT/swirlcreative-janus-0.2.0-rc.15.tgz"
+  "$OUT/swirlcreative-janus-0.2.0-rc.16.tgz"
 ./node_modules/.bin/janus version
 ```
 
@@ -69,7 +69,7 @@ OUT=$(mktemp -d)
 python3 -m pip wheel --no-index --no-deps --no-build-isolation --wheel-dir "$OUT" .
 
 # In your application's Python environment:
-python -m pip install --no-index --no-deps "$OUT"/swirlcreative_janus_source-0.2.0rc15-*.whl
+python -m pip install --no-index --no-deps "$OUT"/swirlcreative_janus_source-0.2.0rc16-*.whl
 ```
 
 ```python
@@ -95,11 +95,11 @@ Try the [repair queue application](examples/repair-queue) and [four-provider qua
 
 ## Source and releases
 
-RC15 is a source release: the local npm and Python packages, Rust path crates,
+RC16 is a source release: the local npm and Python packages, Rust path crates,
 and native source clients use this checkout. The historical RC14 private
 JanusLocal ZIP, .pyz installer, optional Pipe/C binaries and their tools/
 pin files remain distinct and unchanged. Follow their own extracted release
-instructions. No RC15 full binary installer or registry publication is implied.
+instructions. No RC16 full binary installer or registry publication is implied.
 Use matching CLI and SDK versions within one running session; stop writers
 and recover the original keyed receipt before switching source versions.
 

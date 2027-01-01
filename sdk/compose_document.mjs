@@ -2,7 +2,7 @@
 import {bindJson,memoryProvider,documentProvider,version,protocol} from './janus.mjs'
 import {apply,digest,need,offers,plain} from './compose_engine.mjs'
 function bindProvider(open){
-  need(version==='0.2.0-rc.15'&&protocol==='janus.local/1','expected RC15')
+  need(version==='0.2.0-rc.16'&&protocol==='janus.local/1','expected RC16')
   let active
   function prepare(bundle,index){
     const pin=digest(bundle)

@@ -35,7 +35,7 @@ export interface Session<I,Q,S> {
 export interface Client<I,Q,S> extends Session<I,Q,S> {
  recover(id:string,operation:'adopt'|'undo',key:string):Promise<Receipt<I,Q,S>>
 }
-export const protocol:'janus.local/1', version:'0.2.0-rc.15'
+export const protocol:'janus.local/1', version:'0.2.0-rc.16'
 export function client<I extends object=Data,Q extends object=Data,S extends object=Data>(target:Target|string):Promise<Client<I,Q,S>>
 export function attach<I=Data,Q=Data,S=Data>(socket:string,owner:string,options?:{timeoutMs?:number}):Promise<Session<I,Q,S>>
 export function openSession<I=Data,Q=Data,S=Data>(project:string):Promise<Session<I,Q,S>>

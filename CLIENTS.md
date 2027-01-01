@@ -1,10 +1,10 @@
 > Run these examples from the root of the source checkout with Python 3.12+ and Node 24. The direct launcher is `sdk/janus`; the optional packaged native Pipe client is not bundled. See the [source quickstart](README.md).
 
-# Client guide · RC15 source
+# Client guide · RC16 source
 
 For local policy experiments, use the separate [Compose session APIs](COMPOSE.md). They run directly on the owning host and require no socket.
 
-The stable subset for RC6 through RC15 is `janus.target/1` with one owner and one absolute project or socket path. Review, state, history, resume, inspection, approval, undo and the two keyed operations retain their wire names on `janus.ipc/1`. RC7 adds a client-side keyed receipt lookup using the existing inspection operation. This adds no write and no new server capability. The source release does not promise indefinite compatibility. Use matching SDK versions for the CLI and active provider processes.
+The stable subset for RC6 through RC16 is `janus.target/1` with one owner and one absolute project or socket path. Review, state, history, resume, inspection, approval, undo and the two keyed operations retain their wire names on `janus.ipc/1`. RC7 adds a client-side keyed receipt lookup using the existing inspection operation. This adds no write and no new server capability. The source release does not promise indefinite compatibility. Use matching SDK versions for the CLI and active provider processes.
 
 For a C application or the isolated Python service wheel, see [Optional service clients](BRIDGE.md). The remainder of this guide uses the current source SDK.
 

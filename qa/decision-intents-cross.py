@@ -38,9 +38,13 @@ def open_journal(path,create=False):
 with tempfile.TemporaryDirectory(prefix='janus-cross-intents-') as td:
     w=pathlib.Path(td)
     pyworker=w/'pyworker.py'
-    pyworker.write_text(f"""import sys,sqlite3,json
-sys.path.insert(0,{str(R/'sdk')!r})
-from janus_intents import DecisionJournal
+    pyworker.write_text(f"""import sys,sqlite3,json,os,importlib
+pkg=os.environ.get('JANUS_PYTHON_PACKAGE')
+if pkg:
+ DecisionJournal=importlib.import_module(pkg+'.janus_intents').DecisionJournal
+else:
+ sys.path.insert(0,{str(R/'sdk')!r})
+ from janus_intents import DecisionJournal
 db=sqlite3.connect(sys.argv[1],timeout=10);db.execute('PRAGMA synchronous=FULL')
 try:print(json.dumps(DecisionJournal(db).dispatch(sys.argv[2],node={NODE!r})))
 except Exception as e:print(e,file=sys.stderr);sys.exit(2)

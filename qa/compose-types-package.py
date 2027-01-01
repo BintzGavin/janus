@@ -37,10 +37,11 @@ def main():
         tar=pack/manifest['filename']
         with tarfile.open(tar)as archive:
             names=set(archive.getnames())
-            assert {'package/sdk/janus.d.mts','package/sdk/janus_compose.d.mts','package/sdk/janus_compose.mjs'}<=names
+            assert {'package/sdk/janus.d.mts','package/sdk/janus_compose.d.mts','package/sdk/janus_compose.mjs','package/sdk/janus_intents.mjs','package/sdk/janus_intents.d.mts'}<=names
             exports=json.load(archive.extractfile('package/package.json'))['exports']
             assert exports['.']=={'types':'./sdk/janus.d.mts','import':'./sdk/janus.mjs'}
             assert list(exports['./compose'].items())==[('types','./sdk/janus_compose.d.mts'),('import','./sdk/janus_compose.mjs')]
+            assert exports['./intents']=={'types':'./sdk/janus_intents.d.mts','import':'./sdk/janus_intents.mjs'}
         (consumer/'package.json').write_text('{"name":"typed-consumer","private":true,"type":"module"}')
         call(['npm','install','--offline','--ignore-scripts','--no-audit','--no-fund',tar],consumer,env)
         shutil.copy(ROOT/'qa/compose-types.mts',consumer/'compose-types.mts')

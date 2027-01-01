@@ -12,7 +12,7 @@ import {bindJson,bindSqliteDocument,memoryProvider,client,version} from '@swirlc
 import {memorySession,sqliteDocumentSession} from '@swirlcreative/janus/compose';
 const [target,work]=process.argv.slice(2);
 const check=(x,m)=>{if(!x)throw Error(m)};
-check(version==='0.2.0-rc.15','version');
+check(version==='0.2.0-rc.16','version');
 const c=await client(target);
 const before=c.state(); const r=c.review(JSON.parse(fs.readFileSync(work+'/choices.json')),'grams','min');
 check(r.winner!==null,'no choice');
@@ -69,17 +69,18 @@ def main():
     d=pathlib.Path(tmp);pack=d/'pack';pack.mkdir();consumer=d/'consumer';consumer.mkdir()
     env=dict(os.environ,npm_config_cache=str(d/'cache'),npm_config_offline='true',PYTHONDONTWRITEBYTECODE='1')
     manifest=json.loads(call(['npm','pack','--offline','--ignore-scripts','--pack-destination',pack,'--json'],ROOT,env))[0]
-    assert manifest['version']=='0.2.0-rc.15'
+    assert manifest['version']=='0.2.0-rc.16'
     tar=pack/manifest['filename']
     with tarfile.open(tar)as t:
         names=set(t.getnames())
-        assert {'package/LICENSE','package/NOTICE','package/sdk/NOTICE.md','package/sdk/janus','package/sdk/janus.py','package/sdk/janus.d.mts','package/sdk/janus_async_document.py','package/sdk/janus_intents.py','package/sdk/compose_scenarios.mjs','package/sdk/janus_compose.d.mts'}<=names
+        assert {'package/LICENSE','package/NOTICE','package/sdk/NOTICE.md','package/sdk/janus','package/sdk/janus.py','package/sdk/janus.d.mts','package/sdk/janus_async_document.py','package/sdk/janus_intents.py','package/sdk/janus_intents.mjs','package/sdk/janus_intents.d.mts','package/sdk/compose_scenarios.mjs','package/sdk/janus_compose.d.mts'}<=names
         assert all(not n.endswith(('.so','.whl','.pyc','.pyz','.tgz')) and 'januspipe'not in n and '__pycache__'not in n for n in names)
         assert not any('sdk/blood/'in n or 'sdk/rust/'in n or '/.git/'in n for n in names)
+        assert json.load(t.extractfile('package/package.json'))['exports']['./intents']=={'types':'./sdk/janus_intents.d.mts','import':'./sdk/janus_intents.mjs'}
     (consumer/'package.json').write_text('{"name":"consumer-test","private":true,"type":"module"}')
     call(['npm','install','--offline','--ignore-scripts','--no-audit','--no-fund',tar],consumer,env)
     cli=consumer/'node_modules/.bin/janus';sdk=consumer/'node_modules/@swirlcreative/janus/sdk'
-    assert json.loads(call([cli,'version'],consumer,env))['version']=='0.2.0-rc.15'
+    assert json.loads(call([cli,'version'],consumer,env))['version']=='0.2.0-rc.16'
     seed=consumer/'seed';shutil.copytree(ROOT/'examples/paint',seed)
     meta=json.loads(call([cli,'register',consumer/'registered',seed/'spec.json',seed/'seed.json'],consumer,env))
     target=consumer/'target.json';target.write_text(json.dumps(dict(schema='janus.target/1',owner=meta['owner'],project=str(consumer/'registered'))))
