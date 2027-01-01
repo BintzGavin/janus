@@ -2,6 +2,7 @@ import {asyncDocumentProvider} from './janus.mjs'
 import {evaluate,need,digest,canonical,apply,offers,plain} from './compose_engine.mjs'
 import {planSource,extendInput,snapshotPlan,snapshotExtension} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
+import {composeSnapshot} from './compose_snapshot.mjs'
 
 // Distinct async API; existing synchronous controllers and file session
 // remain unchanged. One outstanding operation per owner handle.
@@ -27,11 +28,12 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     busy=true
     try{return await fn()}finally{busy=false}
   }
-  async function inspect(id){
-    const r=await c.inspect(id),bundle=r.inputs[0].bundle,pin=prepare(bundle,r.index)
+  function checkedInspect(r){
+    const bundle=r.inputs[0].bundle,pin=prepare(bundle,r.index)
     need(r.inputs.every((x,i)=>x.pin===pin&&x.index===i)&&digest(r.quotes)===digest(active.quotes),'invalid evidence')
     return {...r,pin,bundle}
   }
+  async function inspect(id){return checkedInspect(await c.inspect(id))}
   async function review(bundle){
     const pin=prepare(bundle),inputs=bundle.variants.map((_,index)=>({pin,index}))
     inputs[0].bundle=bundle
@@ -52,8 +54,9 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     recover:(id,action,key)=>exclusive(()=>recover(id,action,key)),
     compare:(plan,{reuse=true}={})=>exclusive(async()=>{
       const input=snapshotPlan(plan)
-      const spec=planSource(input,await c.state()),last=reuse&&(await c.history()).at(-1)
-      const {bundle,reused,execution}=await evaluate(spec,last?(await inspect(last.id)).bundle:null)
+      const snapshot=reuse?await c[composeSnapshot]():{state:await c.state(),latest:null}
+      const spec=planSource(input,snapshot.state)
+      const {bundle,reused,execution}=await evaluate(spec,snapshot.latest?checkedInspect(snapshot.latest).bundle:null)
       return {...await review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
     }),
     compareArchived:(evidence,{expectedPin,compatible}={})=>exclusive(async()=>{

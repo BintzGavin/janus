@@ -1,6 +1,7 @@
 // One native document and one ordinary review. Input zero keeps the replay material.
 import {bindJson,memoryProvider,documentProvider,version,protocol} from './janus.mjs'
 import {apply,digest,need,offers,plain} from './compose_engine.mjs'
+import {composeSnapshot} from './compose_snapshot.mjs'
 function bindProvider(open){
   need(version==='0.2.0-rc.16'&&protocol==='janus.local/1','expected RC16')
   let active
@@ -19,14 +20,18 @@ function bindProvider(open){
     undo(s){apply(s,active.bundle,active.index,true)}
   }
   function wrap(api){
-    function inspect(id){
-      const r=api.inspect(id)
+    function checkedInspect(r){
       const bundle=r.inputs[0].bundle
       const pin=prepare(bundle,r.index)
       need(r.inputs.every((x,i)=>x.pin===pin&&x.index===i)&&digest(r.quotes)===digest(active.quotes),'invalid evidence')
       return {...r,pin,bundle}
     }
+    function inspect(id){return checkedInspect(api.inspect(id))}
     return {owner:api.owner,state:api.state,history:api.history,close:api.close,update:api.update,inspect,
+      comparisonInput(){
+        const {state,latest}=api[composeSnapshot]()
+        return {state,bundle:latest?checkedInspect(latest).bundle:null}
+      },
       review(bundle){
         const pin=prepare(bundle)
         const inputs=bundle.variants.map((_,index)=>({pin,index}))

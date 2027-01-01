@@ -3,6 +3,7 @@ import {isAbsolute,join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {connect,read,register as registerNode} from './store.mjs'
 import {hash,raw,check,num,record} from './jh1.mjs'
+import {composeSnapshot} from './compose_snapshot.mjs'
 import * as python from './python.mjs'
 export const migrate=python.migrate,importRecheck=python.importRecheck
 export function register(project,spec,seed){
@@ -64,7 +65,7 @@ function confirmedReceipt(h,owner,id,action,key){
   if(action==='undo')check(h.undo.parent===h.adopt.id,'wrong parent')
   return h[action]
 }
-function localSession({app,identity,archive,transaction,close,receiptOperations=false}){
+function localSession({app,identity,archive,transaction,close,receiptOperations=false,comparisonInput=false}){
   const {spec,owner}=identity,{clock,gate}=spec
   let closed=false
   function run(op,id,index,options){
@@ -89,6 +90,9 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
         check(r&&r.plan.owner===owner&&hash(r.plan)===r.id,'unknown or damaged decision')
         return r
       }
+      function inspectDetails(r){
+        return {...result(r),owner,...(r.native?{requests:r.native}:{}),inputs:r.plan.inputs,before:r.before,adopt:r.adopt??null,undo:r.undo??null}
+      }
       function create(inputs,metric,order,prior,parent){
         check(Array.isArray(inputs)&&inputs.length>0&&inputs.length<=256&&raw(inputs).length<=240000,'invalid alternatives')
         check(typeof metric==='string'&&metric&&['max','min'].includes(order),'choose metric and min or max')
@@ -109,6 +113,14 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
         return r
       }
       if(op==='state')return view()
+      if(op==='composeSnapshot'){
+        // Only local Compose memory/document providers expose this private operation.
+        // Read and validate current view and latest evidence from ONE isolated pair.
+        // The later write transaction still does its normal fresh view/CAS checks.
+        check(comparisonInput&&!archive.length,'unsupported comparison snapshot')
+        const state=view(),latest=log.latest()
+        return {state,latest:latest?inspectDetails(saved(latest)):null}
+      }
       if(op==='history'){
         const rows=log.all()
         return structuredClone(archive.map(x=>x.card)).concat(rows.map((r,j)=>{
@@ -131,7 +143,7 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
       if(op==='review')return result(create(options.inputs,options.metric,options.order,log.latest()?.id??tail?.card.id??null))
       let r=saved(id===undefined?log.latest():log.get(id))
       if(op==='exportReview')return exportReview(index,r,clock)
-      if(op==='inspect')return {...result(r),owner,...(r.native?{requests:r.native}:{}),inputs:r.plan.inputs,before:r.before,adopt:r.adopt??null,undo:r.undo??null}
+      if(op==='inspect')return inspectDetails(r)
       if(options?.keyed){
         const {key,parent}=options
         const action=op==='approve'?'adopt':'undo'
@@ -177,6 +189,7 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
   }
   return Object.freeze({owner,protocol,version,
     state:()=>run('state'),history:()=>run('history'),inspect:id=>run('inspect',id),
+    ...(comparisonInput?{[composeSnapshot]:()=>run('composeSnapshot')} :{}),
     recover:(id,action,key)=>confirmedReceipt(run('inspect',id),owner,id,action,key),
     review:(inputs,metric,order='max')=>run('review',undefined,undefined,{inputs,metric,order}),
     exportReview:(id,dir)=>run('exportReview',id,dir),
@@ -240,7 +253,7 @@ export function memoryProvider(initial,app,{clock='revision',gate='ok'}={}){
       return result
     }finally{busy=false}
   }
-  const session=localSession({app,identity,archive:[],transaction,close(){active=false}})
+  const session=localSession({app,identity,archive:[],transaction,comparisonInput:true,close(){active=false}})
   function update(edit){
     return transaction(true,draft=>{
       const old=view(draft)[clock]
@@ -334,7 +347,7 @@ export function documentProvider(storage,app,{contract,create=false,clock='revis
       return value
     }finally{busy=false}
   }
-  const c=localSession({app,identity:{owner,spec},archive:[],transaction,close(){alive=false}})
+  const c=localSession({app,identity:{owner,spec},archive:[],transaction,comparisonInput:true,close(){alive=false}})
   return Object.freeze({...c,update(edit){
     return transaction(true,state=>{
       const prior=view(state)[clock]
@@ -424,7 +437,7 @@ export async function asyncDocumentProvider(storage,app,{contract,create=false,c
       return value
     }finally{busy=false}
   }
-  const c=localSession({app,identity:{owner,spec},archive:[],transaction,receiptOperations:true,close(){alive=false}})
+  const c=localSession({app,identity:{owner,spec},archive:[],transaction,receiptOperations:true,comparisonInput:true,close(){alive=false}})
   return Object.freeze({...c,recover:async(id,action,key)=>confirmedReceipt(await c.inspect(id),owner,id,action,key),close(){check(!busy,'document busy');c.close()},update(edit){
     return transaction(true,state=>{
       const prior=view(state)[clock]

@@ -38,9 +38,9 @@ function controller(c){
   return Object.freeze({
     owner:c.owner,state:c.state,history:c.history,close:c.close,recover,update:c.update,
     async compare(plan,{reuse=true}={}){
-      const spec=planSource(plan,c.state())
-      const last=reuse&&c.history().at(-1)
-      const {bundle,reused,execution}=await evaluate(spec,last?c.inspect(last.id).bundle:null)
+      const input=reuse?c.comparisonInput():{state:c.state(),bundle:null}
+      const spec=planSource(plan,input.state)
+      const {bundle,reused,execution}=await evaluate(spec,input.bundle)
       return {...c.review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}
     },
     // Only trusted code may be replayed; the expected pin must be supplied
