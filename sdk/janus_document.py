@@ -1,5 +1,6 @@
 """Application-owned JSON document provider, interoperable with Node's row format."""
-import copy,inspect,json,re,uuid
+import copy,fcntl,inspect,json,os,re,stat,tempfile,uuid
+from pathlib import Path
 from janus_codec import _check as check,_num as num,_raw as raw,_hash as digest
 from janus_owner import card,result,status,changes
 from janus_service import Methods
@@ -11,6 +12,47 @@ def sync(value):
         if inspect.iscoroutine(value):value.close()
         raise ValueError('callbacks must be synchronous')
     return value
+
+class JSONFileStore:
+    """A dedicated local JSON file shared by cooperating POSIX writers."""
+    def __init__(self,path):
+        self.path=Path(path).absolute()
+        self.lock=Path(str(self.path)+'.janus.lock')
+        self._regular()
+    def _regular(self):
+        st=self.path.lstat()
+        check(stat.S_ISREG(st.st_mode)and st.st_nlink==1,'use a dedicated regular JSON file')
+    def text(self):
+        self._regular()
+        return self.path.read_bytes().decode('utf-8')
+    def read(self):
+        text=self.text();doc=json.loads(text)
+        check(object_(doc),'expected object at document root')
+        has_meta='_janus'in doc;meta=doc.pop('_janus',None);raw(doc)
+        return dict(state=doc,text=text,**(dict(meta=meta)if has_meta else {}))
+    def commit(self,base,next):
+        check(type(base.get('text'))is str and object_(next.get('state'))and '_janus'not in next['state'],'invalid document replacement')
+        raw(next['state'])
+        body=(json.dumps({**next['state'],'_janus':next['meta']},ensure_ascii=False,allow_nan=False,separators=(',',':'))+'\n').encode()
+        fd=os.open(self.lock,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        tmp=None
+        try:
+            st=os.fstat(fd)
+            check(stat.S_ISREG(st.st_mode)and st.st_nlink==1,'use a dedicated regular lock file')
+            try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:raise ValueError('file owner busy') from None
+            if self.text()!=base['text']:return False
+            with tempfile.NamedTemporaryFile(mode='wb',dir=self.path.parent,prefix=self.path.name+'.',delete=False)as f:
+                tmp=f.name
+                f.write(body);f.flush();os.fsync(f.fileno())
+            os.replace(tmp,self.path);tmp=None
+            directory=os.open(self.path.parent,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(directory)
+            finally:os.close(directory)
+            return True
+        finally:
+            if tmp is not None:os.unlink(tmp)
+            os.close(fd)
 
 class SQLiteDocumentStore:
     """An idle application-owned sqlite3 connection; one existing TEXT row."""
@@ -164,3 +206,6 @@ def document_provider(storage,app,**options):
     return DocumentProvider(storage,app,**options)
 def bind_sqlite_document(db,app,*,table,id,**options):
     return document_provider(SQLiteDocumentStore(db,table,id),app,**options)
+
+def bind_json(path,app,**options):
+    return document_provider(JSONFileStore(path),app,**options)

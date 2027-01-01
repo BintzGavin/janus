@@ -136,6 +136,10 @@ def cli(op=None,work=None,*args):
             args=(args[0],int(args[1]))
         emit(c._request('exportReview'if op=='export'else op,*args))
 # Lazy optional binding; ordinary CLI startup keeps its existing import path.
+def bind_json(path,app,**options):
+    from janus_document import bind_json as bind
+    return bind(path,app,**options)
+
 def bind_sqlite_document(db,app,*,table,id,**options):
     from janus_document import bind_sqlite_document as bind
     return bind(db,app,table=table,id=id,**options)

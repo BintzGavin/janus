@@ -212,3 +212,21 @@ db.close()
 Use the same clock name, eligibility gate and contract as the Node owner. On a new unenrolled row, explicitly supply `create=True` once. The two implementations canonicalize supported JSON values and receipt evidence identically: ASCII keys, well-formed Unicode text, booleans, null and signed safe integers (absolute value at most 2^53-1), with the existing size and nesting constraints. Callback implementations are application-owned and must have equivalent semantics; adoption rechecks the selected projection.
 
 The actual cross-runtime test `python3 -BS qa/sqlite-document-cross.py` enrolls both ways, creates in Python and adopts in Node, creates in Node and adopts in Python, recovers and reverses from the other runtime, retains Unicode state, and recovers after separate Node and Python processes commit and exit without returning a reply. It also verifies a competing same-revision edit, transaction ownership and row isolation. This is native local interoperability: not a generic snapshot of arbitrary Python/Node process memory.
+
+## Bind an existing local JSON file from Python or Node
+
+For applications that already store a small document on disk, Python and Node can use the same independent file, without wrapping it in a service or importing it into a database. Like the SQLite row binding, the application supplies its own view, quote, apply and undo callbacks.
+
+```python
+from janus import bind_json
+# app supplies the same callbacks as the SQLite example above.
+with bind_json("warehouse.json", app, contract="inventory/1", create=True) as session:
+    review = session.review([{"units": 2}, {"units": 7}], "shipped")
+    print(review)
+```
+
+The Node equivalent is `await bindJson("warehouse.json", app, {contract:"inventory/1", create:true})`. Start with one existing, dedicated regular UTF-8 JSON file on a local Linux filesystem (no symbolic or hard links). Enroll just once. Later sessions omit create and retain the same callbacks, contract and owner. Both SDKs use the reserved `_janus` receipt object and the same persistent `.janus.lock` sidecar. All cooperating writers must honor that lock; do not unlink it while the application uses the document.
+
+The Python binding uses the standard library's nonblocking file lock, exact previous-text comparison, synced temporary file, atomic replacement and directory sync. Node uses the same Linux flock protocol. A competing writer stops the attempted change; an uncertain write must be recovered against the original owner and request key. A read or comparison can race with a later edit, so adoption still checks the original application revision and projection. This is for local cooperating writers, not a general distributed file lock.
+
+Run `python3 -BS qa/json-document-cross.py` for the checked-in field-guide manifest example. It exercises both enrollment directions, both runtimes reviewing and committing to the same file, recovery after committed processes exit without a reply, exact reversal, Unicode metadata, interprocess lock contention, and stale compare-and-swap refusal. It stages manifests only; no files are delivered.
