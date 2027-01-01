@@ -361,3 +361,28 @@ recovery, undo and preservation of the other resource. The frame tests
 exercise malformed input, invalid result snapshots, callback exceptions
 and output failures. This is source-header usage from the checkout; it is
 not a compiled binary or public package-registry release.
+
+## Declarative fixed-membership tables (Node SQLite)
+
+For an application with ordinary normalized tables and a stable primary key for each row, use sqliteTableProjectionStore instead of implementing your own read/write mapper:
+
+```js
+import {asyncDocumentSession,sqliteTableProjectionStore} from '@swirlcreative/janus/compose'
+const storage=sqliteTableProjectionStore(db,{
+  resource:'warehouse-west',
+  revision:{table:'warehouses',keyColumn:'id',key:'west',column:'revision'},
+  collections:{
+    inventory:{table:'bins',scopeColumn:'warehouse',scopeValue:'west',keyColumn:'sku',
+      fields:['sku','available','reserved'],writable:['reserved']}
+  }
+})
+const session=await asyncDocumentSession(storage,{create:true})
+```
+
+Create the same dedicated journal table using the application's migration shown above. The helper does not create business tables. It uses the existing projection adapter, exact CAS and complete post-write readback. Each collection is one ordinary main-schema table distinct from the revision table and other collections. Select all policy-relevant fields; immutable context collections can use an empty writable list. The key and scope are exact text or safe-integer values. Projected rows contain safe integers, well-formed text or null, not floats, blobs or Boolean coercions. Keys must be unique and stable within the scope; projected rows are sorted by key with binary collation. The complete projection remains subject to existing journal/evidence budgets. No joins, row creation/deletion, key changes, row reordering or writable-scope changes. Only changed rows and the revision row are written; trigger/cascade additional row mutations are rejected and the transaction rolls back. The application remains responsible for all relevant projected fields, schema and resource identity, ordinary data invariants, database durability and cooperating writes. Use the callback adapter for more complex mappings. These are trusted schema declarations, not an arbitrary user SQL facility.
+
+Run node qa/sqlite-table-projection.mjs on Node 24+. Actual tests compare a warehouse policy with memory evidence, choose an explicit nonwinner, verify changed-row count, stale same-revision refusal, keyed reversal and trigger rollback. A separate normalized service dispatch app verifies immutable context and scope isolation. The in-memory database demonstrates SQLite transactional behavior, not power-loss durability.
+
+The explicit resource label names one journal row. At enrollment, the helper atomically stores a versioned SHA-256 fingerprint of the complete declarative mapping in that row's metadata. Reuse the same resource label and mapping to reopen or recover. A different revision key, table, typed scope value, projected or writable columns, or collection execution order cannot reopen or newly enroll over that journal, even if both projections have identical current values. Equivalent field/writable declaration order is normalized. The fingerprint detects accidental mapping substitution; it is not authentication, a database identity proof, or protection against an application deliberately rewriting its own journal. Existing unbound callback-adapter journals are not automatically migrated; use their original adapter or a separate deliberate application migration. Do not ignore a mapping identity refusal or recreate its journal.
+
+Each snapshot also carries a read-only mapping fingerprint, including before enrollment. Pass the complete original snapshot back unchanged as the prior value. A snapshot from another mapping cannot be used for a direct commit even when no journal exists yet.

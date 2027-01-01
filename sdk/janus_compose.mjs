@@ -101,3 +101,5 @@ export {fetchDocumentStore} from './janus_fetch_store.mjs'
 // Application-side producer for the existing strict NDJSON storage wire.
 export {handleStorageFrame,serveExecutableStorage} from './janus_storage_handler.mjs'
 export {STORAGE_LIMIT} from './janus_storage_wire.mjs'
+
+export {sqliteTableProjectionStore} from './janus_sqlite_table_projection.mjs'

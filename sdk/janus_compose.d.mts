@@ -323,3 +323,18 @@ export interface StorageByteOutput {
 export function serveExecutableStorage<S extends RevisionState = DocumentState, R extends DocumentPair<S> = DocumentPair<S>>(options:AsyncDocumentStorage<S,R>&{stdin?:AsyncIterable<Uint8Array>;stdout?:StorageByteOutput}):Promise<void>
 /** Byte cap including the trailing LF, for application-owned bounded HTTP reads. */
 export const STORAGE_LIMIT: 8388608
+
+export type SQLiteTableScalar = string | number | null
+export interface SQLiteTableProjectionCollection {
+  table:string
+  scopeColumn:string
+  scopeValue:string|number
+  keyColumn:string
+  fields:readonly string[]
+  writable:readonly string[]
+}
+export type SQLiteTableProjectionState<C extends Record<string,SQLiteTableProjectionCollection>> =
+  RevisionState & { [N in keyof C]: Array<Record<C[N]['fields'][number],SQLiteTableScalar>> }
+export function sqliteTableProjectionStore<const C extends Record<string,SQLiteTableProjectionCollection>>(
+  db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C}
+):AsyncDocumentStorage<SQLiteTableProjectionState<C>,DocumentPair<SQLiteTableProjectionState<C>>&{resource:string;journal:string|null;readonly mappingFingerprint:string}>
