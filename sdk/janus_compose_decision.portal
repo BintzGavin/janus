@@ -1,0 +1,48 @@
+// Saved Node Compose decisions over the owner-pinned one-shot Python bridge.
+use "janus.portal" as janus;
+pub record Client{launcher:str;config:str;owner:str;}
+pub fn client(launcher:str,config:str,owner:str)->result<Client>{
+ if len(launcher)==0||len(config)==0||len(owner)==0||byte(launcher,0)!=47||byte(config,0)!=47{return err<Client>("absolute launcher and config plus original owner required");}
+ return ok<Client>(Client(launcher,config,owner));
+}
+fn text_field(d:json_doc,root:i64,key:str)->result<str>{
+ let n:i64=jdoc_get(d,root,key)?;
+ if jdoc_kind(d,n)?!=3{return err<str>("unconfirmed saved decision reply");}
+ return jdoc_text(d,n);
+}
+fn request(c:Client,op:str,args:str)->result<str>{
+ let wire:str=janus::protocol_wire(op,args)?;
+ if len(wire)>=1048576{return err<str>("saved decision request exceeds limit");}
+ let argv:vec_str=vec_str();push_str(argv,"compose-decision");push_str(argv,c.config);push_str(argv,c.owner);
+ let child:result<ProcessResult>=process_communicate(c.launcher,argv,concat(wire,"\n"),5000,1048576);
+ if !is_ok(child){return err<str>("unconfirmed saved decision call; inspect or recover on original owner");}
+ let r:ProcessResult=value(child);
+ if r.timed_out||r.output_limited||r.signal!=0||r.exit_code!=0{return err<str>("unconfirmed saved decision call; inspect or recover on original owner");}
+ let s:str=r.stdout;let n:i64=len(s);
+ if n<2||byte(s,n-1)!=10{return err<str>("unconfirmed saved decision reply");}
+ var i:i64=0;while i<n-1{if byte(s,i)==10||byte(s,i)==13{return err<str>("unconfirmed saved decision reply");}i=i+1;}
+ let raw:result<json_doc>=jdoc_parse(slice(s,0,n-1));
+ if !is_ok(raw){return err<str>("unconfirmed saved decision reply");}
+ let d:json_doc=value(raw);
+ if jdoc_size(d,0)?!=3||!eq(text_field(d,0,"owner")?,c.owner)||!eq(text_field(d,0,"op")?,op){return err<str>("unconfirmed saved decision identity");}
+ return jdoc_serialize(d,jdoc_get(d,0,"result")?);
+}
+pub fn state(c:Client)->result<str>{return request(c,"state","");}
+pub fn evidence(c:Client,id:str)->result<str>{return request(c,"evidence",janus::protocol_inspect_args(id)?);}
+pub fn inspect(c:Client,id:str)->result<janus::Review>{return janus::protocol_inspect_response(request(c,"inspect",janus::protocol_inspect_args(id)?),id);}
+pub fn recover(c:Client,id:str,action:str,key:str)->result<janus::Receipt>{return janus::protocol_recover_response(request(c,"recover",janus::protocol_recover_args(id,action,key)?),id,action);}
+pub fn approve(c:Client,id:str,index:i64,key:str)->result<janus::Receipt>{
+ let r:result<janus::Receipt>=janus::protocol_recover_response(request(c,"approve",janus::protocol_approve_args(id,index,key)?),id,"adopt");
+ if !is_ok(r){return r;}
+ let receipt:janus::Receipt=value(r);let d:json_doc=jdoc_parse(receipt.input_json)?;
+ let field:i64=jdoc_get(d,0,"index")?;
+ if jdoc_kind(d,field)?!=2||parse_i64(jdoc_text(d,field)?)?!=index{return err<janus::Receipt>("unconfirmed selected index; inspect or recover on original owner");}
+ return r;
+}
+pub fn undo(c:Client,id:str,key:str,approval_key:str,approval_receipt:str)->result<janus::Receipt>{
+ if len(approval_receipt)==0{return err<janus::Receipt>("missing original adoption receipt id");}
+ let r:result<janus::Receipt>=janus::protocol_recover_response(request(c,"undo",concat(concat(janus::protocol_undo_args(id,key,approval_key)?,","),janus::protocol_inspect_args(approval_receipt)?)),id,"undo");
+ if !is_ok(r){return r;}
+ if !eq(value(r).parent,approval_receipt){return err<janus::Receipt>("unconfirmed reversal parent; inspect or recover on original owner");}
+ return r;
+}

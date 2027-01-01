@@ -590,3 +590,9 @@ document provider or saved Node Compose decision consumer to a trusted
 application endpoint. For direct verified HTTPS, explicit headers, framing,
 deadline and recovery semantics, see
 [the Python HTTP storage consumer](ASYNC-DOCUMENT.md#application-http-storage-consumers-in-python).
+
+For native Portal consumers of previously saved Node Compose JSON decisions,
+use the separate [native saved-decision module](NATIVE-TYPED.md#native-portal-saved-compose-decisions).
+It opens only an existing owner through the configured trusted executable
+or HTTP storage adapter; policy evaluation and explicit comparison remain
+with the Node application.

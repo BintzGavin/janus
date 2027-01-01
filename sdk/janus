@@ -1,6 +1,10 @@
 #!/bin/sh
 launcher=$(realpath -- "$0") || exit 1
 dir=$(dirname -- "$launcher") || exit 1
+if [ "$1" = compose-decision ]; then
+    shift
+    exec python3 -IBS "$dir/janus_compose_decision_cli.py" "$@"
+fi
 if [ "$1" = compose ]; then
     shift
     if [ "$1" = keys ]; then

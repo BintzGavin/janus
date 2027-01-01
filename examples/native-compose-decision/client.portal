@@ -1,0 +1,13 @@
+use "janus_compose_decision.portal" as compose;
+use "janus.portal" as janus;
+fn main()->i64{
+ let c:result<compose::Client>=compose::client(arg(1),arg(2),arg(3));
+ if !is_ok(c){return 2;}let client:compose::Client=value(c);let op:str=arg(4);
+ if eq(op,"state"){let r:result<str>=compose::state(client);if !is_ok(r){return 2;}print(value(r));return 0;}
+ if eq(op,"inspect"){let r:result<janus::Review>=compose::inspect(client,arg(5));if !is_ok(r){return 2;}print(value(r).raw_json);return 0;}
+ if eq(op,"evidence"){let r:result<str>=compose::evidence(client,arg(5));if !is_ok(r){return 2;}print(value(r));return 0;}
+ if eq(op,"approve"){let r:result<janus::Receipt>=compose::approve(client,arg(5),value(parse_i64(arg(6))),arg(7));if !is_ok(r){return 2;}print(value(r).raw_json);return 0;}
+ if eq(op,"recover"){let r:result<janus::Receipt>=compose::recover(client,arg(5),arg(6),arg(7));if !is_ok(r){return 2;}print(value(r).raw_json);return 0;}
+ if eq(op,"undo"){let r:result<janus::Receipt>=compose::undo(client,arg(5),arg(6),arg(7),arg(8));if !is_ok(r){return 2;}print(value(r).raw_json);return 0;}
+ return 2;
+}

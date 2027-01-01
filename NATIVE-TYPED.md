@@ -60,3 +60,80 @@ The test compiles each native application from a fresh minimal source checkout u
 For repeated Blood operations, the opt-in resident source package uses the
 same typed response checks and preserves the original one-shot API.
 See [typed Blood resident sessions](RESIDENT-STDIO.md#typed-blood-sessions).
+
+## Native Portal saved Compose decisions
+
+The registered client above is unchanged. A different native source module,
+`sdk/janus_compose_decision.portal`, opens an **existing** JSON Compose owner
+through a trusted application executable or HTTP endpoint using the Python
+saved-decision consumer. The native application does not execute policy
+source, run a comparison, enroll an owner or import somebody else's receipts.
+Use Node to evaluate trusted policies and prepare the review; save the original
+owner, then inspect and explicitly select an eligible saved index from the
+native application.
+
+The source launcher accepts a trusted absolute configuration file and original
+owner through the distinct `compose-decision` command. Example configuration:
+
+```json
+{"schema":"janus.compose-decision/1","transport":"executable","executable":"/absolute/app-storage","args":["--resource","library-east"],"timeoutMs":1500}
+```
+
+For a trusted HTTP endpoint use transport `http`, `endpoint`, optional explicit
+`headers`, `timeoutMs` and `caFile` instead. Use the same configured application
+owner, isolated snapshot and atomic CAS as the existing
+[Python executable/HTTP storage adapters](ASYNC-DOCUMENT.md).
+Keep configuration files private when they contain application credentials.
+No shell, redirect, automatic retry or new transport is introduced.
+
+Import the new source alongside `janus.portal`:
+
+```portal
+use "janus_compose_decision.portal" as compose;
+use "janus.portal" as janus;
+fn main()->i64{
+ let c:compose::Client=value(compose::client(arg(1),arg(2),arg(3)));
+ let r:janus::Review=value(compose::inspect(c,arg(4)));
+ print_i64(r.winner);
+ return 0;
+}
+```
+
+Supply the absolute Janus source launcher, config path, original owner and
+review ID. `state` and `evidence` return application JSON; `inspect` returns
+a typed compact review retaining its pin and quote fields. Only
+`approve(c,id,index,key)` applies a saved choice, returning a typed receipt.
+`recover(c,id,action,key)` returns a matching receipt, and
+`undo(c,id,reversal_key,approval_key,approval_receipt_id)` confirms the expected
+original adoption receipt before dispatching the reversal. Retain the original
+owner, review, selected index, request key and adoption receipt ID in application
+storage. Read-only inspection is not approval. Native result errors, output
+limits, missing replies or possible committed mutations mean that confirmation
+is unavailable; recover by the original key before making another decision.
+
+The bridge reads one bounded JSON request and EOF and returns one owner- and
+operation-correlated JSON response. Input/output frames are capped at 1 MiB,
+including newline; the configuration limit is 64 KiB. The bridge's total
+operation deadline is 3.5 seconds and the native process deadline is five
+seconds; OS startup, cleanup and independently supervised application
+processes can exceed either. Use responsive cooperating applications; a lost
+reply is uncertain even when the deadline was caused by cleanup. Trusted
+children must not detach arbitrarily. This is not a generic shell, server,
+arbitrary external storage grant or independent receipt authentication.
+Use the native module and explicit launcher from source or offline npm
+installation. The source wheel includes the Portal module and Python CLI;
+an existing trusted launcher may delegate `compose-decision CONFIG OWNER`
+to `python -m swirlcreative_janus_source.janus_compose_decision_cli CONFIG OWNER`.
+
+Run the actual library fixture using existing local compilers:
+
+```sh
+python3 -BS qa/native-compose-decision.py --portal /absolute/path/to/portal
+python3 -B qa/native-compose-decision-package.py --portal /absolute/path/to/portal
+```
+
+The native application inspects a Node-evaluated review, chooses a nonwinner,
+uses the exact owner and original key, refuses wrong receipt parent before
+mutating, recovers a real postcommit lost response, and reverses while
+preserving unrelated rows. The same native client consumes a local HTTP
+application's saved decision.
