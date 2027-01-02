@@ -11,12 +11,24 @@ const exact=(o,ks)=>record(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Ob
 const unique=a=>new Set(a).size===a.length
 const one=n=>n===1||n===1n
 const MAX_COLLECTIONS=8,MAX_FIELDS=32,MAX_ROWS=10000
-export function sqliteTableProjectionStore(db,{resource,revision,collections}={}){
+export function sqliteTableProjectionStore(db,{resource,revision,collections,groups}={}){
  check(db?.isTransaction===false,'use an idle application SQLite connection')
  check(exact(revision,['table','keyColumn','key','column'])&&name(revision.table)&&name(revision.keyColumn)&&name(revision.column)&&revision.keyColumn!==revision.column&&key(revision.key),'invalid revision row mapping')
  check(record(collections),'invalid collection mappings')
  const entries=Object.entries(collections)
  check(entries.length>=1&&entries.length<=MAX_COLLECTIONS&&entries.every(([n])=>name(n)&&!['revision','constructor','prototype'].includes(n)),'invalid projection collection names')
+ // Optional logical compound draft field, without changing SQL mappings/order.
+ const groupNames=new Map(),members=new Map()
+ if(groups!==undefined){
+  check(record(groups)&&Object.keys(groups).length>=1&&Object.keys(groups).length<=MAX_COLLECTIONS,'invalid projection groups')
+  for(const [g,fields] of Object.entries(groups)){
+   check(name(g)&&!['revision','constructor','prototype'].includes(g)&&!Object.hasOwn(collections,g)&&Array.isArray(fields)&&fields.length>=2&&fields.length<=MAX_COLLECTIONS&&unique(fields)&&fields.every(f=>typeof f==='string'&&Object.hasOwn(collections,f)&&!members.has(f)),'invalid projection group')
+   const ordered=[...fields].sort();groupNames.set(g,ordered)
+   for(const f of ordered)members.set(f,g)
+  }
+ }
+ const stateFields=['revision',...entries.map(([f])=>f).filter(f=>!members.has(f)),...groupNames.keys()]
+ const section=(state,field)=>members.has(field)?state[members.get(field)]:state
  const tables=new Map(db.prepare("SELECT name,type FROM pragma_table_list WHERE schema='main'").all().map(r=>[r.name,r.type]))
  const used=new Set()
  let viewSQL
@@ -72,13 +84,13 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
  function readState(){
   const rev=revRead.all(rv.key)
   check(rev.length===1&&rev[0].__key===rv.key&&num(rev[0].__rev),'invalid revision row')
-  const state={revision:rev[0].__rev};let count=0
+  const state={revision:rev[0].__rev};for(const g of groupNames.keys())state[g]={};let count=0
   for(const m of mappings){
    if(m.view!==undefined)check(viewDefinition(m.view)===m.viewDefinition,'projection view definition changed')
    if(m.ownedDefinition!==undefined)check(ownedDefinition(m.table,m.scopeColumn,m.keyColumn,m.fields)===m.ownedDefinition,'owned membership table definition changed')
    const rows=m.read.all(m.scopeValue),keys=new Set();count+=rows.length
    check(count<=MAX_ROWS,'projection row limit exceeded')
-   state[m.field]=rows.map(r=>{
+   section(state,m.field)[m.field]=rows.map(r=>{
     check(r.__scope===m.scopeValue&&key(r[m.keyColumn])&&m.fields.every(f=>scalar(r[f])),'invalid projected row')
     const k=raw(r[m.keyColumn]);check(!keys.has(k),'duplicate collection key');keys.add(k)
     return Object.fromEntries(m.fields.map(f=>[f,r[f]]))
@@ -87,10 +99,10 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
   return state
  }
  function writeState(_db,next,prior){
-  check(exact(next,['revision',...mappings.map(m=>m.field)])&&num(next.revision),'invalid projection state shape')
+  check(exact(next,stateFields)&&num(next.revision)&&[...groupNames].every(([g,fields])=>exact(next[g],fields)),'invalid projection state shape')
   const pending=[]
   for(const m of mappings){
-   const a=prior[m.field],b=next[m.field]
+   const a=section(prior,m.field)[m.field],b=section(next,m.field)[m.field]
    if(m.ownedDefinition!==undefined){
     check(Array.isArray(b)&&b.length<=MAX_ROWS,'invalid owned membership list')
     const olds=new Map(a.map(row=>[raw(row[m.keyColumn]),row])),news=new Map()
@@ -125,7 +137,7 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
  // Field and SET declaration order is immaterial; collection execution order
  // can affect SQL constraints, so retain it. Typed keys stay typed in raw().
  const binding={schema:'janus.sqlite-table-projection/1',fingerprint:createHash('sha256').update(raw({
-  resource,revision:rv,collections:mappings.map(m=>({field:m.field,...(m.view===undefined?{table:m.table}:{view:m.view,viewDefinition:m.viewDefinition}),scopeColumn:m.scopeColumn,scopeValue:m.scopeValue,keyColumn:m.keyColumn,...(m.ownedDefinition===undefined?{}:{membership:'owned',ownedDefinition:m.ownedDefinition}),fields:[...m.fields].sort(),writable:[...m.writable].sort()}))
+  resource,revision:rv,...(groupNames.size?{groups:Object.fromEntries(groupNames)}:{}),collections:mappings.map(m=>({field:m.field,...(m.view===undefined?{table:m.table}:{view:m.view,viewDefinition:m.viewDefinition}),scopeColumn:m.scopeColumn,scopeValue:m.scopeValue,keyColumn:m.keyColumn,...(m.ownedDefinition===undefined?{}:{membership:'owned',ownedDefinition:m.ownedDefinition}),fields:[...m.fields].sort(),writable:[...m.writable].sort()}))
  })).digest('hex')}
  const store=sqliteProjectionStore(db,{resource,readState,writeState})
  const matches=m=>exact(m,['schema','fingerprint'])&&m.schema===binding.schema&&m.fingerprint===binding.fingerprint

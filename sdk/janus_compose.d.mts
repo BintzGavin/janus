@@ -384,6 +384,16 @@ export interface SQLiteViewProjectionCollection {
 export type SQLiteProjectionCollection = SQLiteTableProjectionCollection | SQLiteViewProjectionCollection
 export type SQLiteTableProjectionState<C extends Record<string,SQLiteProjectionCollection>> =
   RevisionState & { [N in keyof C]: Array<Record<C[N]['fields'][number],SQLiteTableScalar>> }
+/** A logical draft nests existing disjoint collections; SQL mapping order is unchanged. */
+export type SQLiteProjectionGroups<C extends Record<string,SQLiteProjectionCollection>> =
+  Record<string,readonly (Extract<keyof C,string>)[]>
+export type SQLiteGroupedProjectionState<C extends Record<string,SQLiteProjectionCollection>,G extends SQLiteProjectionGroups<C>> =
+  RevisionState &
+  Omit<SQLiteTableProjectionState<C>,G[keyof G][number]> &
+  { [N in keyof G]: Pick<SQLiteTableProjectionState<C>,G[N][number]> }
+export function sqliteTableProjectionStore<const C extends Record<string,SQLiteProjectionCollection>,const G extends SQLiteProjectionGroups<C>>(
+  db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C;groups:G}
+):AsyncDocumentStorage<SQLiteGroupedProjectionState<C,G>,DocumentPair<SQLiteGroupedProjectionState<C,G>>&{resource:string;journal:string|null;readonly mappingFingerprint:string}>
 export function sqliteTableProjectionStore<const C extends Record<string,SQLiteProjectionCollection>>(
-  db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C}
+  db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C;groups?:never}
 ):AsyncDocumentStorage<SQLiteTableProjectionState<C>,DocumentPair<SQLiteTableProjectionState<C>>&{resource:string;journal:string|null;readonly mappingFingerprint:string}>

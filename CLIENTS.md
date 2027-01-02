@@ -786,6 +786,55 @@ It checks inferred projected fields and disallows writable view fields and
 mixed view/table selectors. This is compile-time API guidance; the runtime
 mapping and transaction checks remain authoritative.
 
+### Group normalized collections into one logical draft
+
+A decision sometimes must change two dependent tables together, such as shift
+assignments and the worker minutes reserved for those assignments. Keep the
+existing declarative collection mappings, and add an optional grouping:
+
+```js
+const storage = sqliteTableProjectionStore(db, {
+  resource: 'rota-north',
+  revision: {table:'teams',keyColumn:'id',key:'north',column:'rev'},
+  collections: {
+    shifts: {table:'shifts',scopeColumn:'team',scopeValue:'north',keyColumn:'id',
+      fields:['id','minutes','worker'],writable:['worker']},
+    reservations: {table:'reservations',scopeColumn:'team',scopeValue:'north',
+      keyColumn:'id',fields:['id','minutes'],writable:['minutes']},
+    staff: {table:'staff',scopeColumn:'team',scopeValue:'north',keyColumn:'id',
+      fields:['id','capacity'],writable:[]}
+  },
+  groups: {schedule:['shifts','reservations']}
+});
+```
+
+The same options are supported in Python. The projected state now has
+`schedule: {shifts: [...], reservations: [...]}` and ungrouped `staff`
+alongside `revision`. Compare and explicitly adopt complete replacements of
+the logical `schedule` field with normal Compose data proposals or trusted
+policies; the score can check cross-collection invariants before approval.
+Both member collections and the revision/journal commit or roll back in the
+same existing SQLite transaction. Existing row identity, writable-field,
+view, owned-membership and exact final snapshot checks apply independently
+to every member. This is one application's state boundary, not a transaction
+across unrelated databases or owners.
+
+Group names must be distinct from existing collection names and reserved
+state names; each group contains at least two existing collections and no
+collection belongs to multiple groups. Member-list order does not change
+identity; the original collection execution order is retained for SQL
+constraints. Group structures are part of the mapping fingerprint, so an
+existing ungrouped journal cannot silently be reopened as grouped. Enroll a
+deliberately separate resource or use the application's own migration policy.
+Ungrouped mappings retain their exact existing fingerprint and shape.
+
+`python3 -BS qa/sqlite-grouped-projection.py` exercises an actual normalized
+rota over Node and Python: coupled assignment/reservation proposals, deliberate
+nonwinner adoption, postcommit process exit, original-key recovery/reversal,
+same-revision context drift and invalid grouped shape or SQL constraint
+rollback. The installed offline package check also tests grouped TypeScript
+field inference and the previous owned membership lifecycle.
+
 ### Java application-owned executable storage
 
 The dependency-free [Java 21 storage producer](sdk/java/README.md) lets a JVM

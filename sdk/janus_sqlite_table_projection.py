@@ -13,6 +13,7 @@ MAX_ROWS = 10000
 MAX_FIELDS = 32
 MAX_COLLECTIONS = 8
 SAFE = 2**53 - 1
+_NO_GROUPS = object()
 
 
 def _name(x):
@@ -60,7 +61,7 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
     Mapping keys intentionally match the Node options and fingerprint schema.
     The application owns the connection, schema, resource scope and durability.
     """
-    def __init__(self, db, *, resource, revision, collections):
+    def __init__(self, db, *, resource, revision, collections, groups=_NO_GROUPS):
         check(not db.in_transaction, 'use an idle application SQLite connection')
         check(_exact(revision, ('table', 'keyColumn', 'key', 'column'))
               and all(_name(revision[k]) for k in ('table', 'keyColumn', 'column'))
@@ -69,6 +70,23 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
         check(type(collections) is dict and 1 <= len(collections) <= MAX_COLLECTIONS
               and all(_name(n) and n not in ('revision', 'constructor', 'prototype') for n in collections),
               'invalid collection mappings')
+        # Group existing collections under one logical draft field. The SQL
+        # mapping order and each collection's write permissions are unchanged.
+        group_names, members = {}, {}
+        if groups is not _NO_GROUPS:
+            check(type(groups) is dict and 1 <= len(groups) <= MAX_COLLECTIONS,
+                  'invalid projection groups')
+            for g, fields in groups.items():
+                check(_name(g) and g not in ('revision', 'constructor', 'prototype') and g not in collections
+                      and type(fields) is list and 2 <= len(fields) <= MAX_COLLECTIONS
+                      and all(type(f) is str and f in collections and f not in members for f in fields)
+                      and len(set(fields)) == len(fields), 'invalid projection group')
+                group_names[g] = sorted(fields)
+                for f in fields:
+                    members[f] = g
+        state_fields = ['revision', *(f for f in collections if f not in members), *group_names]
+        def section(state, field):
+            return state[members[field]] if field in members else state
         rv = dict(revision)
 
         def query(sql, args=()):
@@ -161,7 +179,7 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
         def read_state(_db):
             rev = query(rev_read, (rv['key'],))
             check(len(rev) == 1 and _same(rev[0][0], rv['key']) and num(rev[0][1]), 'invalid revision row')
-            state = {'revision': rev[0][1]}
+            state = {'revision': rev[0][1], **{g: {} for g in group_names}}
             count = 0
             for m in mappings:
                 if 'view' in m:
@@ -182,15 +200,16 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
                     check(k not in keys, 'duplicate collection key')
                     keys.add(k)
                     projected.append(data)
-                state[m['field']] = projected
+                section(state, m['field'])[m['field']] = projected
             return state
 
         def write_state(_db, next, prior):
-            check(_exact(next, ['revision', *(m['field'] for m in mappings)]) and num(next['revision']),
+            check(_exact(next, state_fields) and num(next['revision'])
+                  and all(_exact(next[g], fields) for g, fields in group_names.items()),
                   'invalid projection state shape')
             pending = []
             for m in mappings:
-                a, b = prior[m['field']], next[m['field']]
+                a, b = section(prior, m['field'])[m['field']], section(next, m['field'])[m['field']]
                 if 'ownedDefinition' in m:
                     check(type(b) is list and len(b) <= MAX_ROWS, 'invalid owned membership list')
                     olds = {raw(row[m['keyColumn']]): row for row in a}
@@ -228,7 +247,7 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             update(rev_write, (next['revision'], rv['key']))
             check(db.total_changes - before == len(pending) + 1, 'unexpected projection side-effect rows')
 
-        descriptor = dict(resource=resource, revision=rv, collections=[
+        descriptor = dict(resource=resource, revision=rv, **({'groups': group_names} if group_names else {}), collections=[
             {**{k: m[k] for k in ('field', 'scopeColumn', 'scopeValue', 'keyColumn')},
              **({'view': m['view'], 'viewDefinition': m['viewDefinition']} if 'view' in m else {'table': m['table']}),
              **({'membership': 'owned', 'ownedDefinition': m['ownedDefinition']} if 'ownedDefinition' in m else {}),

@@ -32,3 +32,13 @@ with tempfile.TemporaryDirectory() as td:
     consumer=d/'sqlite-owned-membership.py';shutil.copyfile(R/'qa'/consumer.name,consumer)
     print(run([py,'-IB',consumer],d,{'JANUS_INSTALLED_OWNED_MEMBERSHIP':'1','JANUS_OWNED_MEMBERSHIP_NODE_FIXTURE':str(fixture)}).strip())
     print('Exact offline npm/wheel source bytes, isolated installed Node/Python owned-membership consumer PASS')
+
+    fixture=d/'sqlite-grouped-projection.mjs'
+    fixture.write_text((R/'qa'/fixture.name).read_text().replace("'../sdk/janus_compose.mjs'","'@swirlcreative/janus/compose'"))
+    consumer=d/'sqlite-grouped-projection.py';shutil.copyfile(R/'qa'/consumer.name,consumer)
+    print(run([py,'-IB',consumer],d,{'JANUS_INSTALLED_GROUPS':'1','JANUS_GROUPS_NODE_FIXTURE':str(fixture)}).strip())
+    tsc=os.environ.get('TSC')
+    if tsc:
+        shutil.copyfile(R/'qa/sqlite-table-projection-types.mts',d/'types.mts')
+        run(['node',tsc,'--strict','--noEmit','--module','NodeNext','--moduleResolution','NodeNext','--target','ES2022','types.mts'],d)
+        print('Strict installed TypeScript fixed, owned and grouped projection controls PASS')
