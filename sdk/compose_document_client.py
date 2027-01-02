@@ -13,7 +13,7 @@ else:
     from janus_codec import _check as check,_num as num,MAX
     from janus_document import DocumentProvider
 
-def canonical(value,depth=0):
+def _canonical_legacy(value,depth=0):
     """Exact Compose JS canonical encoding for the supported JSON subset."""
     check(depth<=48,'document nested too deeply')
     if value is None or type(value)is bool or type(value)is int and abs(value)<=MAX:
@@ -22,10 +22,50 @@ def canonical(value,depth=0):
         value.encode('utf-8')
         return json.dumps(value,ensure_ascii=False,separators=(',',':'))
     if type(value)is list:
-        return '['+','.join(canonical(v,depth+1)for v in value)+']'
+        return '['+','.join(_canonical_legacy(v,depth+1)for v in value)+']'
     check(type(value)is dict and all(type(k)is str and bool(k) and all(32<=ord(c)<=126 for c in k)for k in value),
           'use simple JSON values and printable ASCII keys')
-    return '{'+','.join(canonical(k)+':'+canonical(value[k],depth+1)for k in sorted(value))+'}'
+    return '{'+','.join(_canonical_legacy(k)+':'+_canonical_legacy(value[k],depth+1)for k in sorted(value))+'}'
+
+class _SnapshotBudgetExceeded(Exception):
+    pass
+
+# Bound temporary copied containers/slots independently of serialized size.
+# Small compact records otherwise inflate a few MiB of JSON into many MiB
+# of new Python objects. On budget exhaustion retain the original encoder.
+_CANONICAL_COPY_SLOTS=32768
+
+def _reserve_snapshot(value,budget):
+    budget[0]-=len(value)
+    if budget[0]<0:
+        raise _SnapshotBudgetExceeded()
+
+def _canonical_snapshot(value,depth,budget):
+    check(depth<=48,'document nested too deeply')
+    if value is None or type(value)is bool or type(value)is int and abs(value)<=MAX:
+        return value
+    if type(value)is str:
+        value.encode('utf-8')
+        return value
+    if type(value)is list:
+        _reserve_snapshot(value,budget)
+        return [_canonical_snapshot(v,depth+1,budget) for v in value]
+    check(type(value)is dict and all(type(k)is str and bool(k) and all(32<=ord(c)<=126 for c in k)for k in value),
+          'use simple JSON values and printable ASCII keys')
+    _reserve_snapshot(value,budget)
+    return {k:_canonical_snapshot(value[k],depth+1,budget) for k in sorted(value)}
+
+def canonical(value,depth=0):
+    """Exact Compose JS canonical encoding for the supported JSON subset."""
+    try:
+        snapshot=_canonical_snapshot(value,depth,[_CANONICAL_COPY_SLOTS-1])
+    except _SnapshotBudgetExceeded:
+        # Leave the exception handler before legacy encoding so the partial
+        # snapshot and traceback can be released. Real errors propagate.
+        pass
+    else:
+        return json.dumps(snapshot,ensure_ascii=False,separators=(',',':'))
+    return _canonical_legacy(value,depth)
 
 def digest(value):return hashlib.sha256(canonical(value).encode('utf-8')).hexdigest()
 
