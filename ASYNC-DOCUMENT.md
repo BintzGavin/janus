@@ -155,6 +155,36 @@ Both runtimes normalize supported JSON numbers using JavaScript-compatible IEEE 
 
 Run `python -B qa/sqlite-json-column-cross.py` for two existing-schema applications using native Node and Python, both directions of confirmed process-loss recovery, typed key rejection, unrelated-row preservation and reversal.
 
+## Coordinate several existing JSON documents (Node SQLite)
+
+A service may already keep routing, access rules and capacity in different JSON TEXT columns. Its revision can be a separate application column or table. Use the new projection instead of adding revision fields to business JSON or writing a custom mapper.
+
+```js
+import {asyncDocumentSession, sqliteJSONDocumentProjectionStore} from '@swirlcreative/janus/compose'
+
+// db is your existing idle DatabaseSync connection, with foreign_keys ON.
+const keys = {tenant: 'north', service: 7}
+const col = (table, column) => ({table, keys, column})
+const store = sqliteJSONDocumentProjectionStore(db, {
+  resource: 'service-7',
+  group: 'change',
+  revision: col('service_revisions', 'rev'),
+  documents: {
+    routing: col('service_configs', 'routing'),
+    rules: col('service_configs', 'rules'),
+    limit: col('limits', 'policy')
+  }
+})
+const session = await asyncDocumentSession(store, {create: true})
+// Review and explicitly approve a plan writing the single logical 'change' group.
+```
+
+The application creates its own schema, revision row and existing dedicated `janus_projection_journal` table. Each document is an existing JSON object or array stored as UTF-8 TEXT, using the ordinary portable exact safe-integer domain for numbers. Numeric spellings that round to another value or negative zero are refused before enrollment/read. JSON stored strings, booleans, null and nested objects or arrays are supported. Up to eight documents are bound by explicit typed composite keys, and the mapping fingerprint pins tables, keys and columns. Ordinary main tables only, with no triggers; same-table selectors use the same key-column contract, and duplicate targets are refused.
+
+The projected state is `{revision, change: {routing, rules, limit}}`. A saved comparison writes the named group as one field. The adapter checks exact raw text and all prior selected state/journal data in the SQLite transaction, increments the external revision when required, and writes only changed documents. Several changed columns of the same physical row, including the revision, use one update so normal cross-column constraints see the complete change. Unchanged document bytes and unrelated rows/columns are preserved. Changed documents are canonically serialized; undo restores logical content, not old formatting.
+
+Use `create: true` for enrollment only, then reconnect with the identical mapping and recorded owner. On a possible committed response loss, stop writing and recover the original key before another decision. These are local application-owned transaction guarantees; the adapter neither creates nor synchronizes arbitrary external databases. See the executable tests `qa/sqlite-json-documents.mjs`, `qa/sqlite-json-documents-owner.mjs`, and `qa/sqlite-json-documents-exact-numbers.mjs`.
+
 ## Application storage in another language
 
 `executableDocumentStore` connects Compose to a trusted local application executable without requiring the application to implement JavaScript storage callbacks. The application owns its storage transaction and journal; Janus still evaluates trusted JavaScript policy modules and never chooses or approves a mutation for you.

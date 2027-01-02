@@ -448,6 +448,13 @@ export function asyncGroupedDocumentStore<S extends RevisionState,R extends Docu
  * State and separate projection journal are committed within one transaction. */
 export function sqliteJSONColumnStore<S extends RevisionState=DocumentState>(db:SQLiteDocumentConnection,options:{resource:string;table:string;keys:Readonly<Record<string,string|number>>;column:string}):AsyncDocumentStorage<S,DocumentPair<S>&{resource:string;journal:string|null;readonly mappingFingerprint:string;projectionIdentity:string}>
 
+/** Two or more existing JSON object/array columns with an external integer revision.
+ * The named logical group, revision and journal are one application-owned SQLite transaction. */
+export interface SQLiteJSONDocumentColumn {table:string;keys:Readonly<Record<string,string|number>>;column:string}
+export type JSONDocumentValue = JsonValue[] | { [key:string]:JsonValue }
+export type SQLiteJSONDocumentProjectionState<G extends string,D extends Readonly<Record<string,SQLiteJSONDocumentColumn>>> = RevisionState & Record<G,{[K in keyof D]:JSONDocumentValue}>
+export function sqliteJSONDocumentProjectionStore<G extends string,D extends Readonly<Record<string,SQLiteJSONDocumentColumn>>>(db:SQLiteDocumentConnection,options:{resource:string;revision:SQLiteJSONDocumentColumn;group:G;documents:D}):AsyncDocumentStorage<SQLiteJSONDocumentProjectionState<G,D>,DocumentPair<SQLiteJSONDocumentProjectionState<G,D>>&{resource:string;journal:string|null;readonly mappingFingerprint:string;projectionIdentity:string}>
+
 /** Explicit existing JSON files owned by one trusted dedicated local bare Git
  * ref. The revision file contains a JSON integer; journal is a separate path. */
 export function gitTreeProjectionStore<S extends RevisionState=DocumentState>(repository:string,options:{ref:string;revision:string;files:Record<Exclude<Extract<keyof S,string>,'revision'|'_janus'>,string>;journal:string}):Promise<AsyncDocumentStorage<S,DocumentPair<S>&{commit:string;mapping:string}>&{readonly repo:string;readonly ref:string}>
