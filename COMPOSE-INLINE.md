@@ -43,6 +43,62 @@ const plan: InlinePlan<'remaining', 'inventory'> = {
 const review = await s.compare(plan);
 ```
 
+## Compare concrete JSON drafts
+
+If an application already has proposed replacement values, it does not need to
+write executable policies to compare those alternatives. Supply named complete
+JSON-compatible values in `drafts` instead of `policies`. An agent can propose
+only the data; the application chooses the trusted scoring module, existing
+write field, metric, order and limits.
+
+```js
+import { memorySession } from '@swirlcreative/janus/compose';
+const s = memorySession({revision:0, inventory:{stock:12}});
+const review = await s.compare({
+  schema: 'compose.json/1', write: 'inventory',
+  metric: 'remaining', order: 'max',
+  score: 'export default s => ({remaining:s.inventory.stock})',
+  drafts: { careful: {stock:16}, larger: {stock:20} }
+});
+console.log(review.quotes);
+// Inspect the exact saved alternatives and quotes before separate approval.
+s.close();
+```
+
+The session compares the current value and each of 1–6 named alternatives once,
+in declaration order. There are no ordered compositions of absolute drafts.
+The keys use the existing policy-name rules; values are whole replacements of the
+one writable field, not patches. Use ordinary canonical JSON values and safe
+integers. Caller's data is snapshotted before an asynchronous storage read.
+`drafts` cannot be combined with `policies`, `routes` or `prefixReuse`. This is
+an inline-plan option, including CLI stdin; legacy filename plans are unchanged.
+
+Because the evaluator already archives complete policy source and outcome, the
+input layer serializes each candidate as inert JSON inside a fixed deterministic
+module. No user-provided draft text is interpreted as JavaScript syntax. The
+engine, saved evidence format and old replay identity are unchanged. The score
+module is still executable trusted application code, not sandboxed. Do not let
+an untrusted agent choose that score or supply arbitrary executable policies.
+The application's existing state/metadata CAS and explicit approval, recovery
+and reversal semantics apply. Detached scenario comparisons and optional workers
+use the same absolute candidate values, not adaptive policies. If you later use
+the existing archived branch extension, that is a separate trusted policy
+operation, not a data-only proposal. A change in the live state still requires a fresh
+comparison; no implicit adoption or change in storage authority.
+
+For TypeScript use `DraftPlan<Metric, Field, FieldValue>`; a typed session
+checks the proposed values against its declared writable field type. Runtime
+checks remain authoritative.
+
+Run `python3 -BS qa/compose-drafts.py /absolute/path/to/prior/sdk/janus` for a
+real normalized inventory application, exact scope and feasibility metrics,
+actual cross-process commit-then-exit and original-key recovery/reversal,
+same-revision drift, and older CLI replay and adoption. The synthetic example
+has three concrete alternatives and one application score; the direct plan
+serialized to 482 bytes, versus 809 bytes for the equivalent explicitly
+encoded source plan. Those are fixture-specific input sizes, not runtime or
+model-token performance claims.
+
 ## Extend an archived branch with new source
 
 An already saved comparison can be extended with another trusted source without writing it to disk:

@@ -20,6 +20,31 @@ JSON
 
 In this object, `score` and `policies` are complete trusted JavaScript module **source strings**, not module paths. Declaration order determines the usual single and ordered-pair alternatives; explicit `routes`, integer `maximum` and boolean `prefixReuse` work as before. Use `--fresh` to skip previous whole-route reuse. Without `--stdin`, the command still reads the descriptor's existing plan file. With it, the old plan file and policy files need not be present.
 
+## Compare concrete JSON drafts
+
+An existing JSON project also accepts named data proposals. For example, use
+the same inventory application's field and trusted score:
+
+```sh
+janus compose compare /path/to/project.json --stdin --full <<'JSON'
+{
+  "schema":"compose.json/1",
+  "write":"inventory",
+  "metric":"remaining",
+  "order":"max",
+  "score":"export default s => ({remaining:s.inventory.stock})",
+  "drafts":{"careful":{"stock":16},"larger":{"stock":20}}
+}
+JSON
+```
+
+There is one alternative per named draft, plus current. Use complete JSON
+replacement values, not code strings or patches. Do not combine `drafts`
+with `policies`, `routes` or `prefixReuse`. The application still chooses
+the trusted executable score and controls authorization. The ordinary explicit
+approval and original-key recovery commands remain the same. See
+[the inline data guide](COMPOSE-INLINE.md#compare-concrete-json-drafts).
+
 ## Extend with a new source
 
 ```sh

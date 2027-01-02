@@ -8,7 +8,7 @@ import {
 import type {
   AdoptReceipt, UndoReceipt, ComposeSession, AsyncComposeSession, DocumentPair,
   DocumentStorage, AsyncDocumentStorage, Evidence, Review, ExtendedReview,
-  ArchivedReview, Receipt, History, InlinePlan, ExtensionRequest
+  ArchivedReview, Receipt, History, InlinePlan, DraftPlan, ExtensionRequest
 } from '@swirlcreative/janus/compose'
 
 interface SourceState { revision: number; stock: number; tag: string }
@@ -35,6 +35,21 @@ export async function exercise(
     schema: 'compose.json/1', write: 'stock', metric: 'remaining', order: 'min',
     score: 'export default s=>({remaining:s.stock,cost:20-s.stock})',
     policies: { reduce: 'export default s=>s.stock-3' }
+  }
+  const drafts: DraftPlan<Metric, 'stock', number> = {
+    schema:'compose.json/1',write:'stock',metric:'remaining',order:'min',
+    score:inlinePlan.score,drafts:{small:7,large:4}
+  }
+  const draftReview=await source.compare(drafts)
+  must(draftReview.quotes.length===3 && draftReview.winner===2, 'typed direct drafts')
+  must(source.evidence(draftReview.id).variants[1].draft===7,'typed data-only draft')
+  if(false){
+    // @ts-expect-error State field requires a numeric draft.
+    await source.compare({...drafts,drafts:{bad:'wrong'}})
+    // @ts-expect-error Data and executable policy forms cannot mix.
+    await source.compare({...drafts,policies:{bad:'export default ()=>1'}})
+    // @ts-expect-error Exact data proposals have no composition routes.
+    await source.compare({...drafts,routes:[['small']]})
   }
   const direct = await source.compare(inlinePlan)
   must(direct.pin === base.pin, 'exact inline and file plan evidence parity')

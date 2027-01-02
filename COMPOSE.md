@@ -33,7 +33,7 @@ A custom storage adapter supplies `read()` returning a detached `{state,meta,...
 
 [Run the repair queue example](examples/repair-queue) and [qualification](qa/compose-document-backends.mjs). Both the sample and previous file-based starter use exactly the same JSON evaluation engine and evidence pins. On one 64-route repair-scheduling workload, a fresh in-memory review took 19.8 ms median, vs 25.7 ms with a JSON file and 20.4 ms for a SQLite document row. Different durability semantics matter; these timings do not claim a general performance advantage.
 
-Generated policy source can also be compared directly, without temporary files. See [inline Compose sources](COMPOSE-INLINE.md).
+Generated policy source can also be compared directly, without temporary files. When an agent already has concrete proposed data, use [named JSON draft alternatives](COMPOSE-INLINE.md#compare-concrete-json-drafts) with the application's trusted score instead of writing policies. See [inline Compose sources](COMPOSE-INLINE.md).
 
 ### TypeScript consumers
 

@@ -22,9 +22,23 @@ export interface InlinePlan<K extends string = string, W extends string = string
   order: Order
   score: string
   policies: Record<string, string>
+  drafts?: never
   maximum?: Limits<K>
   routes?: Routes
   prefixReuse?: boolean
+}
+/** Data-only alternatives, scored by the application's trusted module. */
+export interface DraftPlan<K extends string = string, W extends string = string, D = JsonValue> {
+  schema: 'compose.json/1'
+  write: W
+  metric: K
+  order: Order
+  score: string
+  drafts: Readonly<Record<string, D>>
+  maximum?: Limits<K>
+  policies?: never
+  routes?: never
+  prefixReuse?: never
 }
 export type ExtensionRequest =
   | Routes
@@ -196,7 +210,7 @@ export interface AsyncDocumentStorage<
 }
 
 interface Evaluation<S extends RevisionState, K extends string, W extends WritableField<S>> {
-  compare(plan: string | InlinePlan<K, W>, options?: { reuse?: boolean; worker?: boolean; timeoutMs?: number }): Promise<Review<K>>
+  compare(plan: string | InlinePlan<K, W> | DraftPlan<K, W, S[W]>, options?: { reuse?: boolean; worker?: boolean; timeoutMs?: number }): Promise<Review<K>>
   extend(id: string, index: number, suffixes: ExtensionRequest): Promise<ExtendedReview<K>>
   /** Saved policy sources are trusted executable JavaScript. Both an independently
    * retained pin and synchronous application compatibility check are required.
@@ -326,7 +340,7 @@ export function compareScenarios<
   S extends RevisionState=DocumentState,
   K extends string=string,
   W extends WritableField<S>=WritableField<S>
->(plan:string|InlinePlan<K,W>,cases:readonly ScenarioCase<S>[],options?:{workers?:number;timeoutMs?:number}):Promise<ScenarioReport<S,K,W>>
+>(plan:string|InlinePlan<K,W>|DraftPlan<K,W,S[W]>,cases:readonly ScenarioCase<S>[],options?:{workers?:number;timeoutMs?:number}):Promise<ScenarioReport<S,K,W>>
 
 export function executableDocumentStore<S extends RevisionState = DocumentState, R extends DocumentPair<S> = DocumentPair<S>>(executable:string,args?:readonly string[],options?:{timeoutMs?:number}):AsyncDocumentStorage<S,R>
 
