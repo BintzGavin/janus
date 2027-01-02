@@ -28,8 +28,8 @@ function bindProvider(open){
     }
     function inspect(id){return checkedInspect(api.inspect(id))}
     return {owner:api.owner,state:api.state,history:api.history,close:api.close,update:api.update,inspect,
-      comparisonInput(){
-        const {state,latest}=api[composeSnapshot]()
+      comparisonInput(reuseReview){
+        const {state,latest}=api[composeSnapshot](reuseReview)
         return {state,bundle:latest?checkedInspect(latest).bundle:null}
       },
       review(bundle){

@@ -210,7 +210,7 @@ export interface AsyncDocumentStorage<
 }
 
 interface Evaluation<S extends RevisionState, K extends string, W extends WritableField<S>> {
-  compare(plan: string | InlinePlan<K, W> | DraftPlan<K, W, S[W]>, options?: { reuse?: boolean; worker?: boolean; timeoutMs?: number }): Promise<Review<K>>
+  compare(plan: string | InlinePlan<K, W> | DraftPlan<K, W, S[W]>, options?: { reuse?: boolean; reuseReview?: string; worker?: boolean; timeoutMs?: number }): Promise<Review<K>>
   extend(id: string, index: number, suffixes: ExtensionRequest): Promise<ExtendedReview<K>>
   /** Saved policy sources are trusted executable JavaScript. Both an independently
    * retained pin and synchronous application compatibility check are required.

@@ -2,6 +2,7 @@ import {evaluate,need,digest,canonical} from './compose_engine.mjs'
 import {evaluateOffThread,workerDeadline} from './compose_worker.mjs'
 import {planSource,extendInput} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
+import {validateReuse} from './compose_snapshot.mjs'
 import {bind,bindMemory,bindDocument} from './compose_document.mjs'
 import {sqliteDocumentStore} from './janus_sqlite_document.mjs'
 function validate({owner,create,backend}){
@@ -38,9 +39,10 @@ function controller(c){
   }
   return Object.freeze({
     owner:c.owner,state:c.state,history:c.history,close:c.close,recover,update:c.update,
-    async compare(plan,{reuse=true,worker=false,timeoutMs=30000}={}){
+    async compare(plan,{reuse=true,reuseReview,worker=false,timeoutMs=30000}={}){
+      validateReuse(reuse,reuseReview)
       need(typeof worker==='boolean','worker must be boolean');if(worker)workerDeadline(timeoutMs)
-      const input=reuse?c.comparisonInput():{state:c.state(),bundle:null}
+      const input=reuse?c.comparisonInput(reuseReview):{state:c.state(),bundle:null}
       const spec=planSource(plan,input.state)
       const {bundle,reused,execution}=await (worker?evaluateOffThread(spec,input.bundle,timeoutMs):evaluate(spec,input.bundle))
       return {...c.review(bundle),maximum:spec.maximum,reused,...(spec.prefixReuse!==undefined?{execution}:{})}

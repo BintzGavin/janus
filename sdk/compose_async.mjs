@@ -2,7 +2,7 @@ import {asyncDocumentProvider} from './janus.mjs'
 import {evaluate,need,digest,canonical,apply,offers,plain} from './compose_engine.mjs'
 import {planSource,extendInput,snapshotPlan,snapshotExtension} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
-import {composeSnapshot} from './compose_snapshot.mjs'
+import {composeSnapshot,validateReuse} from './compose_snapshot.mjs'
 import {evaluateOffThread,workerDeadline} from './compose_worker.mjs'
 
 // Distinct async API; existing synchronous controllers and file session
@@ -54,10 +54,11 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     update:edit=>exclusive(()=>c.update(edit)),
     close(){need(!busy,'session busy');if(!closed){closed=true;c.close()}},
     recover:(id,action,key)=>exclusive(()=>recover(id,action,key)),
-    compare:(plan,{reuse=true,worker=false,timeoutMs=30000}={})=>exclusive(async()=>{
+    compare:(plan,{reuse=true,reuseReview,worker=false,timeoutMs=30000}={})=>exclusive(async()=>{
+      validateReuse(reuse,reuseReview)
       need(typeof worker==='boolean','worker must be boolean');if(worker)workerDeadline(timeoutMs)
       const input=snapshotPlan(plan)
-      const snapshot=reuse?await c[composeSnapshot]():{state:await c.state(),latest:null}
+      const snapshot=reuse?await c[composeSnapshot](reuseReview):{state:await c.state(),latest:null}
       const spec=planSource(input,snapshot.state)
       const previous=snapshot.latest?checkedInspect(snapshot.latest).bundle:null
       const {bundle,reused,execution}=await (worker?evaluateOffThread(spec,previous,timeoutMs):evaluate(spec,previous))

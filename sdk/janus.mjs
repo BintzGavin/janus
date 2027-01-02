@@ -115,10 +115,10 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
       if(op==='state')return view()
       if(op==='composeSnapshot'){
         // Only local Compose memory/document providers expose this private operation.
-        // Read and validate current view and latest evidence from ONE isolated pair.
+        // Read and validate current view and selected/latest evidence from ONE isolated pair.
         // The later write transaction still does its normal fresh view/CAS checks.
         check(comparisonInput&&!archive.length,'unsupported comparison snapshot')
-        const state=view(),latest=log.latest()
+        const state=view(),latest=id===undefined?log.latest():saved(log.get(id))
         return {state,latest:latest?inspectDetails(saved(latest)):null}
       }
       if(op==='history'){
@@ -189,7 +189,7 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
   }
   return Object.freeze({owner,protocol,version,
     state:()=>run('state'),history:()=>run('history'),inspect:id=>run('inspect',id),
-    ...(comparisonInput?{[composeSnapshot]:()=>run('composeSnapshot')} :{}),
+    ...(comparisonInput?{[composeSnapshot]:id=>run('composeSnapshot',id)} :{}),
     recover:(id,action,key)=>confirmedReceipt(run('inspect',id),owner,id,action,key),
     review:(inputs,metric,order='max')=>run('review',undefined,undefined,{inputs,metric,order}),
     exportReview:(id,dir)=>run('exportReview',id,dir),

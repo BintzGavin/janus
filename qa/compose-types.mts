@@ -286,3 +286,12 @@ async function projectionTypes(db: ProjectionConnection) {
   void stock;void site;void unknown
 }
 void projectionTypes
+
+// Explicit archived reuse accepts only a string review identifier.
+export function archivedReuseTypes(s: SourceSession, a: AsyncRecipientSession, id: string){
+  const x=s.compare("plan.json",{reuseReview:id,worker:true});
+  const y=a.compare("plan.json",{reuseReview:id});
+  // @ts-expect-error review identifier is not a number
+  void s.compare("plan.json",{reuseReview:42});
+  return [x,y];
+}

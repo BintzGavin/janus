@@ -23,6 +23,23 @@ for(const asynchronous of [false,true]){
  const r2=await comparison();assert.equal(r2.pin,m1.pin);assert.deepEqual(r2.reused,['current','a','b'])
  const r3=await comparison({reuse:false});assert.equal(r3.pin,m1.pin);assert.deepEqual(r3.reused,[])
  const h=await s.history();assert.equal(h.length,3)
+ const alternate={...plan,routes:[['b']]}
+ const alt=await s.compare(alternate);assert.deepEqual(alt.reused,['current','b'])
+ const revisit=await comparison({reuseReview:r1.id,worker:true})
+ assert.equal(revisit.pin,r1.pin);assert.notEqual(revisit.id,r1.id);assert.deepEqual(revisit.reused,['current','a','b'])
+ const unchanged=structuredClone(pair),writes=commits
+ for(const options of [{reuseReview:'0'.repeat(64)},{reuseReview:r1.id,reuse:false},{reuseReview:null}]){
+  await assert.rejects(s.compare(plan,options),/unknown or damaged|expected reuseReview/)
+  assert.deepEqual(pair,unchanged);assert.equal(commits,writes)
+ }
+ await assert.rejects(async()=>s.approve(r1.id,r1.winner,'stale'),/changed|recompare/)
+ assert.deepEqual(pair,unchanged);assert.equal(commits,writes)
+ // A selected old review is not trusted after its evidence is corrupted.
+ pair.meta.reviews[0].plan.inputs[0].bundle.spec.base.items[0].value=0
+ const corrupted=structuredClone(pair)
+ await assert.rejects(s.compare(plan,{reuseReview:r1.id}),/unknown or damaged|invalid evidence/)
+ assert.deepEqual(pair,corrupted);assert.equal(commits,writes)
+ pair=unchanged
  // Detached returned evidence cannot poison the saved latest review.
  const e=await s.evidence(r3.id);e.spec.base.items[0].value=0
  const r4=await comparison();assert.equal(r4.pin,m1.pin);assert.deepEqual(r4.reused,['current','a','b'])

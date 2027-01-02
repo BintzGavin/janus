@@ -245,6 +245,34 @@ Actual source checks: `node qa/compose-prefix.mjs` compares complete drafts, met
 
 On the observed Node 24.24.0 host, the existing energy scheduling application with 64 seven-stage routes sharing prefixes ran 448 policy stages normally and 100 with prefix reuse. Median in-process evaluation over five alternating runs was approximately 160 ms versus 40 ms. A 25-route cohort fell from 150 to 40 stages (52 ms versus 14 ms); a six-route cohort from 13 to 7 (6.9 ms versus 4.9 ms). All outcomes matched. These are source-level evaluation timings, not end-to-end adoption, all workloads, or a security sandbox.
 
+### Revisit an earlier review in JavaScript
+
+When alternating different sets of routes on unchanged state, retain the
+review ID from an earlier comparison and explicitly request it as the
+reuse input to a new review:
+
+```js
+const first = await session.compare(planA)
+await session.compare(planB)
+const revisit = await session.compare(planA, {reuseReview: first.id})
+```
+
+The default still considers only the latest review; `reuse:false` still
+disables reuse. `reuseReview` must be a valid review ID from the original
+owner's current journal and cannot be combined with `reuse:false`.
+Unknown or damaged evidence rejects the comparison without publication.
+The normal comparison engine checks the exact frozen state, engine,
+score/metric/limits and each route's policy source; mismatches execute
+normally instead of reusing stale candidates. One selected saved review
+and the current view are read from the same isolated storage pair, with
+the original fresh view and CAS at publication. No automatic choice is
+made. The new review is a fresh explicit decision with a new ID; this
+option carries no old approval or receipt, makes no state change during
+comparison, and preserves ordinary original-owner recovery and reversal.
+Available on synchronous-storage and awaitable JavaScript Compose
+sessions, including worker evaluation; not a portable cross-owner cache
+or a journal-retention mechanism.
+
 ## Run independent SQLite routes concurrently
 
 For trusted deterministic SQLite policies, add `"workers": 4` to a SQLite plan, or call `s.compare(files, routes=routes, workers=4)` from Python. The allowed range is one to eight. Omit the setting for ordinary serial evaluation. Each pending route gets an independent private in-memory database and freshly loaded application module as before; the pool starts clean Python processes instead of forking the application database connection. Existing whole-route reuse still applies. This is across-route concurrency, not shared intermediate SQLite state.
