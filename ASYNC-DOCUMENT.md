@@ -1020,3 +1020,38 @@ normalized SQLite applications, authorization and streaming controls, a real
 HTTP disconnect after a committed approval, exact original receipt recovery
 and reversal, and unrelated resource preservation. Uvicorn is a test-only
 dependency and is not installed or required by the Janus SDK itself.
+
+## Compare longer staged review histories with fewer copies
+
+For a Python application that keeps many saved Compose reviews, opt in to
+the staged journal experiment before creating your client:
+
+```sh
+JANUS_EXPERIMENTAL_STAGED_JOURNAL_COW=1 python3 your_app.py
+```
+
+The private stage still detaches the complete original storage pair and
+detaches the replacement before calling the application's commit. Within
+that stage it can borrow its own isolated journal and copy only the review
+that an approval or reversal changes. Cross-review aliases and unfamiliar
+containers conservatively fall back to the existing complete copy. Public
+callback inputs/results, transaction state, existing receipts and ownership,
+ranking, and storage wire formats are unchanged. The ordinary synchronous
+provider and default behavior remain unchanged.
+
+Two independent normalized SQLite applications using Python asynchronous
+and staged synchronous Compose were compared through 1, 5 and 15 saved
+reviews. The two sequential trial orders preserved exact journal, receipt
+and decision identities. In the reverse-order trial the full four-case
+lifecycle took 56.37 seconds without the option and 44.20 seconds with it.
+At 15 reviews, compare time improved substantially in both applications;
+some shorter-history operations were slower. This experiment improves
+staged Python journal copy work, not arbitrary storage, JavaScript clients,
+or simulation execution. Use ordinary JSON snapshots and the application's
+existing authorization and transaction contract.
+
+Reproduce the workload with `python3 -BS qa/staged_journal_benchmark.py`
+under the two explicit environment values, and the ownership/recovery
+controls with `python3 -BS qa/staged_journal_controls.py`. The measurements
+are in `qa/staged_journal_qualification.json`. Leave the option unset or set
+it to 0 to use the original staged copy behavior.

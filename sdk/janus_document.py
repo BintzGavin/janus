@@ -100,12 +100,42 @@ class SQLiteDocumentStore:
             if self.db.in_transaction:self.db.execute('ROLLBACK')
             raise
 
+def _own_staged_review(rows,row):
+    """Detach the only review the request can mutate.
+
+    A normal persisted JSON journal has no cross-review object aliases.
+    If a custom in-process snapshot does share the mutable row/native key
+    objects (or contains unfamiliar containers), copy the old forest instead.
+    """
+    at=next(i for i,x in enumerate(rows)if x is row)
+    targets={id(row)}
+    if type(row)is dict and type(row.get('native'))is dict:targets.add(id(row['native']))
+    pending=[x for i,x in enumerate(rows)if i!=at];seen=set()
+    while pending:
+        v=pending.pop()
+        if id(v) in targets:
+            rows[:]=copy.deepcopy(rows);return rows[at]
+        t=type(v)
+        if t in (dict,list):
+            if id(v) in seen:continue
+            seen.add(id(v))
+            if t is dict:
+                if any(type(k)is not str for k in v):
+                    rows[:]=copy.deepcopy(rows);return rows[at]
+                pending.extend(v.values())
+            else:pending.extend(v)
+        elif v is not None and t not in (str,int,float,bool):
+            rows[:]=copy.deepcopy(rows);return rows[at]
+    rows[at]=copy.deepcopy(row)
+    return rows[at]
+
 class DocumentProvider(Methods):
     """One document and its receipt journal, with trusted synchronous callbacks."""
-    def __init__(self,storage,app,*,contract,create=False,clock='revision',gate='ok'):
+    def __init__(self,storage,app,*,contract,create=False,clock='revision',gate='ok',_staged_journal=False):
         check(type(create)is bool and all(type(x)is str and x for x in (contract,clock,gate)),'expected document contract')
         check(all(callable(getattr(app,n,None))for n in ('view','quote','apply','undo')),'expected view, quote, apply and undo')
         self.storage,self.app,self.clock,self.gate=storage,app,clock,gate
+        self._staged_journal=_staged_journal
         self.spec=dict(store='json',clock=clock,gate=gate,contract=contract)
         self.closed=self.busy=False
         first=self.load();self.view(first['state'])
@@ -132,11 +162,13 @@ class DocumentProvider(Methods):
     def close(self):self.closed=True
     def __enter__(self):return self
     def __exit__(self,*exc):self.close()
-    def _transaction(self,write,fn):
+    def _transaction(self,write,fn,*,borrow_reviews=False):
         check(not self.closed and not self.busy,'document closed or busy');self.busy=True
         try:
             prior=self.load();self.verify(prior)
-            state=copy.deepcopy(prior['state']);reviews=copy.deepcopy(prior['meta']['reviews'])
+            state=copy.deepcopy(prior['state'])
+            # Only the private detached stage may borrow untouched review values.
+            reviews=list(prior['meta']['reviews']) if self._staged_journal and borrow_reviews else copy.deepcopy(prior['meta']['reviews'])
             value=copy.deepcopy(fn(state,reviews))
             if write and (raw(state)!=raw(prior['state'])or reviews!=prior['meta']['reviews']):
                 serial=prior['meta']['serial']+1;check(num(serial),'cannot write document')
@@ -148,7 +180,7 @@ class DocumentProvider(Methods):
             before=self.view(state)[self.clock]
             sync(edit(state))
             v=self.view(state);check(v[self.clock]==before+1,'expected exactly one revision');return v
-        return self._transaction(True,change)
+        return self._transaction(True,change,borrow_reviews=True)
     def _request(self,op,*args,_receipt=False,_history_check=None):
         check(not _receipt or op in ('approveKeyed','undoKeyed'),'receipt requires a keyed decision')
         check(_history_check is None or op=='history','review check requires history')
@@ -183,6 +215,9 @@ class DocumentProvider(Methods):
             check(r and r['plan']['owner']==self.owner and digest(r['plan'])==r['id'],'unknown or damaged decision')
             if op=='inspect':
                 return dict(**result(r),owner=self.owner,**(dict(requests=r['native'])if 'native'in r else {}),inputs=r['plan']['inputs'],before=r['before'],adopt=r.get('adopt'),undo=r.get('undo'))
+            if self._staged_journal and op in ('approve','approveKeyed','undo','undoKeyed'):
+                r=_own_staged_review(rows,r)
+                latest=rows[-1]
             undo=op in ('undo','undoKeyed')
             keyed=op in ('approveKeyed','undoKeyed')
             action='undo'if undo else'adopt'
@@ -217,7 +252,8 @@ class DocumentProvider(Methods):
             if undo:check(raw(v)==raw({**r['before'],self.clock:base+1}),'undo did not restore application view')
             receipt=dict(id=token(),key=('hu'if undo else'ha')+r['id'][:30],base=base,state=v,input=choice,quote=quote,parent=r['adopt']['id']if undo else None)
             raw(receipt);r[action]=receipt;return receipt if _receipt else result(r)
-        return self._transaction(op in ('review','resume','approve','approveKeyed','undo','undoKeyed'),handle)
+        return self._transaction(op in ('review','resume','approve','approveKeyed','undo','undoKeyed'),handle,
+                                 borrow_reviews=op!='history' or _history_check is None)
 
 def document_provider(storage,app,**options):
     return DocumentProvider(storage,app,**options)

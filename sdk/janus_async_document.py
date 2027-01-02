@@ -1,5 +1,6 @@
 """Awaitable application-owned document storage; existing synchronous policy engine."""
 from copy import deepcopy
+import os
 if __package__:
     from .janus_document import DocumentProvider,check
 else:
@@ -16,8 +17,11 @@ class _Stage:
     def __init__(self,pair):
         check(type(pair)is dict and type(pair.get('state'))is dict,'invalid application document')
         self.pair=deepcopy({k:pair[k] for k in ('state','meta') if k in pair})
+        # Private detached engine only. Final staged replacement is still
+        # deep-copied before the exact original application CAS.
+        self.borrow_reviews=os.environ.get('JANUS_EXPERIMENTAL_STAGED_JOURNAL_COW')=='1'
         self.next=None
-    def read(self):return deepcopy(self.pair)
+    def read(self):return dict(self.pair) if self.borrow_reviews else deepcopy(self.pair)
     def commit(self,prior,next):
         check(self.next is None and prior==self.pair,'invalid staged replacement')
         self.next=deepcopy(next)
@@ -55,7 +59,7 @@ class AsyncDocumentProvider:
         if not create:
             meta=stage.pair.get('meta')
             check(type(meta)is dict and meta.get('owner')==self._owner,'different document owner')
-        return DocumentProvider(stage,self._app,create=create,**self._options)
+        return DocumentProvider(stage,self._app,create=create,_staged_journal=stage.borrow_reviews,**self._options)
     async def _run(self,write,fn):
         check(not self._closed and not self._busy,'document closed or busy')
         check(not write or not self._uncertain,'document commit outcome uncertain; reopen and inspect the original owner before another decision')

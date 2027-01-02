@@ -250,7 +250,7 @@ class ComposeDocumentClient:
             if __package__:from .janus_async_document import _Stage
             else:from janus_async_document import _Stage
             prior=self._storage.read();self._api.verify(prior);stage=_Stage(prior)
-            with DocumentProvider(stage,self._app,contract='compose.json/1',gate='eligible') as engine:
+            with DocumentProvider(stage,self._app,contract='compose.json/1',gate='eligible',_staged_journal=stage.borrow_reviews) as engine:
                 result=_publish_native_drafts(engine,self._app,write,propose,score,metric=metric,order=order,maximum=maximum,policy_id=policy_id)
             check(stage.next is not None,'missing staged native draft review')
             check(self._storage.commit(prior,stage.next) is True,'document changed; reopen and inspect before another decision')
