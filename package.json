@@ -59,6 +59,7 @@
     "NATIVE-TYPED.md",
     "BRIDGE.md",
     "native/build.sh",
+    "native/sdk-build.sh",
     "native/*.h",
     "native/*.hpp",
     "native/*.cpp",

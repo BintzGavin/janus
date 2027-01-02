@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Actual C/C++ supervised JSON and SQLite lifecycle; no sockets/network."""
+import argparse
 import ast
 import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -37,16 +39,35 @@ def fields(stderr):
     return dict(part.split('=',1) for part in stderr.strip().split())
 
 
+parser=argparse.ArgumentParser()
+parser.add_argument('--sdk-prefix',type=Path)
+args=parser.parse_args()
+
 with tempfile.TemporaryDirectory(prefix='janus-cpp-resident-') as tmp:
     work=Path(tmp)
-    client=work/'client'
-    require(run(['sh',ROOT/'native/build.sh',client]))
-    assert (client/'janus.hpp').read_bytes()==(ROOT/'native/janus.hpp').read_bytes()
-    assert (client/'janus.h').read_bytes()==(ROOT/'native/janus.h').read_bytes()
     c=work/'repair-c';cpp=work/'repair-cpp'
-    common=['-O2','-I'+str(client),'-L'+str(client),'-l:libjanus_local.so.1','-Wl,-rpath,'+str(client)]
-    require(run(['cc','-std=c11',ROOT/'examples/native-resident/repair.c',*common,'-o',c]))
-    require(run(['g++','-std=c++17','-Wall','-Wextra','-Werror',ROOT/'examples/native-resident/repair.cpp',*common,'-o',cpp]))
+    if args.sdk_prefix is None:
+        client=work/'client'
+        require(run(['sh',ROOT/'native/build.sh',client]))
+        include=client
+        common=['-O2','-I'+str(client),'-L'+str(client),'-l:libjanus_local.so.1','-Wl,-rpath,'+str(client)]
+        c_source=ROOT/'examples/native-resident/repair.c'
+        cpp_source=ROOT/'examples/native-resident/repair.cpp'
+    else:
+        prefix=args.sdk_prefix.resolve(strict=True)
+        include=prefix/'include/janus'
+        env=dict(os.environ,PKG_CONFIG_LIBDIR=str(prefix/'lib/pkgconfig'),PKG_CONFIG_PATH='')
+        env.pop('PKG_CONFIG_SYSROOT_DIR',None)
+        flags=shlex.split(require(run(['pkg-config','--cflags','--libs','janus-local'],env=env)).stdout)
+        assert '-ljanus_local' in flags
+        common=['-O2',*flags,'-Wl,-rpath,'+str(prefix/'lib')]
+        c_source=work/'external.c';cpp_source=work/'external.cpp'
+        shutil.copyfile(ROOT/'examples/native-resident/repair.c',c_source)
+        shutil.copyfile(ROOT/'examples/native-resident/repair.cpp',cpp_source)
+    assert (include/'janus.hpp').read_bytes()==(ROOT/'native/janus.hpp').read_bytes()
+    assert (include/'janus.h').read_bytes()==(ROOT/'native/janus.h').read_bytes()
+    require(run(['cc','-std=c11',c_source,*common,'-o',c]))
+    require(run(['g++','-std=c++17','-Wall','-Wextra','-Werror',cpp_source,*common,'-o',cpp]))
     node=shutil.which('node');assert node
     launch=work/'pinned-launcher.py'
     launch.write_text('#!'+PY+'\nimport os,sys\nos.environ["PATH"]='+

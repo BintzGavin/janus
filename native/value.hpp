@@ -20,7 +20,10 @@ struct Json {
  Json& operator[](const std::string&k){return obj()[k];}
  static std::string quote(const std::string&s){std::string r="\"";const char*h="0123456789abcdef";for(unsigned char c:s){if(c=='"'||c=='\\'){r+='\\';r+=c;}else if(c<32){r+="\\u00";r+=h[c>>4];r+=h[c&15];}else r+=c;}return r+'"';}
  std::string dump()const{
- if(std::holds_alternative<std::nullptr_t>(v))return "null";if(auto x=std::get_if<bool>(&v))return *x?"true":"false";if(auto x=std::get_if<int64_t>(&v))return std::to_string(*x);if(auto x=std::get_if<std::string>(&v))return quote(*x);
+ if(std::holds_alternative<std::nullptr_t>(v))return "null";
+ if(auto x=std::get_if<bool>(&v))return *x?"true":"false";
+ if(auto x=std::get_if<int64_t>(&v))return std::to_string(*x);
+ if(auto x=std::get_if<std::string>(&v))return quote(*x);
  std::string r; if(auto x=std::get_if<Array>(&v)){r="[";for(auto&i:*x){if(r.size()>1)r+=',';r+=i.dump();}return r+']';}
  r="{";for(auto&[k,j]:obj()){if(r.size()>1)r+=',';r+=quote(k)+":"+j.dump();}return r+'}';}
  static Json parse(const std::string& s);

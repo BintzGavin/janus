@@ -22,6 +22,22 @@ The build uses a new output directory and produces `janus.h` and `libjanus_local
 
 The descriptor schema is `janus.target/1`, with `owner` and an absolute `socket` path. Use a private socket directory where only authorized application users can reach it. Owner identity is separate from operating-system access control. Use one session on an owning thread. Copy borrowed response text before the next call or close. The client has a five-second exchange deadline and bounded encoded request (1 MiB) and reply (8 MiB) sizes. See [CLIENTS.md](CLIENTS.md) for the protocol and [native/janus.h](native/janus.h) for signatures.
 
+## Build a relocatable local C/C++ SDK prefix
+
+For an existing native application using standard pkg-config build flags, assemble a local prefix from a source checkout or the offline-installed npm source package. The existing flat build command is unchanged.
+
+```sh
+sh "$REPO/native/sdk-build.sh" "$WORK/janus-sdk"
+PKG_CONFIG_PATH="$WORK/janus-sdk/lib/pkgconfig" pkg-config --cflags --libs janus-local
+cc -std=c11 "$REPO/examples/bridge/history.c" \
+  $(PKG_CONFIG_PATH="$WORK/janus-sdk/lib/pkgconfig" pkg-config --cflags --libs janus-local) \
+  -Wl,-rpath,"$WORK/janus-sdk/lib" -o "$WORK/history"
+```
+
+The SDK contains public headers in `include/janus`, the versioned shared library plus relative linker symlink in `lib`, and relocatable descriptors in `lib/pkgconfig`. The descriptor `janus-local` exposes the existing C11/C++17 client; `janus-storage` exposes the header-only C++17 storage producer API without linking the client library. The descriptor version is the existing native interface generation, not a registry package release. Neither descriptor supplies a runtime search path: choose your application's ordinary loader configuration or an explicit local rpath, as above. Moving a prefix requires relinking a consumer that embedded its old absolute rpath.
+
+This builds only for the supported local GNU/Linux host, creates a new prefix, and does not modify system paths or install global files. It does not change the ABI, provider transport, receipt semantics or ownership model. The complete JavaScript/Node or Python owner remains separately installed as before. If a build fails, use a new empty prefix for retry. Run `python3 -BS qa/native-sdk-prefix.py` from source with existing GCC/G++, pkg-config, binutils, Node and Python; optionally pass `--source /absolute/path/to/offline-installed/npm/source` to qualify the packaged builder.
+
 ## Run a disposable integration check
 
 With Python 3.12, a compiler and permission to create local Unix sockets, run:

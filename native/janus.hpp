@@ -179,23 +179,30 @@ public:
     void close()noexcept{handle_.reset();}
     [[nodiscard]] Reply state(){return invoke(janus_compose_state);}
     [[nodiscard]] Reply inspect(std::string_view review){
-        if(!handle_)return closed();if(!input(review))return invalid();std::string r(review);
+        if(!handle_)return closed();
+        if(!input(review))return invalid();
+        std::string r(review);
         return invoke([&](auto s){return janus_compose_inspect(s,r.c_str());});
     }
     [[nodiscard]] Reply evidence(std::string_view review){
-        if(!handle_)return closed();if(!input(review))return invalid();std::string r(review);
+        if(!handle_)return closed();
+        if(!input(review))return invalid();
+        std::string r(review);
         return invoke([&](auto s){return janus_compose_evidence(s,r.c_str());});
     }
     [[nodiscard]] Reply approve(std::string_view review,int index,std::string_view approval){
-        if(!handle_)return closed();if(!input(review)||!input(approval))return invalid();
+        if(!handle_)return closed();
+        if(!input(review)||!input(approval))return invalid();
         std::string r(review),a(approval);return invoke([&](auto s){return janus_compose_approve(s,r.c_str(),index,a.c_str());});
     }
     [[nodiscard]] Reply recover(std::string_view review,Action action,std::string_view key){
-        if(!handle_)return closed();if(!input(review)||!input(key)||(action!=Action::adopt&&action!=Action::undo))return invalid();
+        if(!handle_)return closed();
+        if(!input(review)||!input(key)||(action!=Action::adopt&&action!=Action::undo))return invalid();
         std::string r(review),k(key);return invoke([&](auto s){return janus_compose_recover(s,r.c_str(),action==Action::adopt?"adopt":"undo",k.c_str());});
     }
     [[nodiscard]] Reply undo(std::string_view review,UndoKeys keys,std::string_view original_receipt){
-        if(!handle_)return closed();if(!input(review)||!input(keys.reversal)||!input(keys.approval)||!input(original_receipt))return invalid();
+        if(!handle_)return closed();
+        if(!input(review)||!input(keys.reversal)||!input(keys.approval)||!input(original_receipt))return invalid();
         std::string r(review),u(keys.reversal),a(keys.approval),p(original_receipt);
         return invoke([&](auto s){return janus_compose_undo(s,r.c_str(),u.c_str(),a.c_str(),p.c_str());});
     }
