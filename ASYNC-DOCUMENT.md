@@ -1014,7 +1014,7 @@ mutation. The app/server owns its transaction, timeouts, concurrency and
 upstream request limits; this is not a distributed transaction or independent
 authentication system.
 
-Run `python3 -BS qa/asgi-storage-handler.py --disk` with an already installed
+Run `python3 -B qa/asgi-storage-handler.py --disk` with an already installed
 Uvicorn and Node for the local integration example. It exercises two ordinary
 normalized SQLite applications, authorization and streaming controls, a real
 HTTP disconnect after a committed approval, exact original receipt recovery
