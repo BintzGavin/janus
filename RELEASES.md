@@ -20,3 +20,5 @@ For a Python application that consumes a Node-prepared decision on the same coop
 See the [integrated source qualification](qa/source-release-rc16.json) and [client guide](CLIENTS.md) for exact compatibility and recorded installation evidence.
 
 For long-lived direct-owner Compose journals, [explicit review compaction](ASYNC-DOCUMENT.md#compacting-a-long-lived-review-journal) keeps an active suffix and currently undoable actions while preserving original review and receipt identities in caller-owned immutable storage. See [qualification](qa/review-archive-qualification.json) for the measured wire-limit recovery and tested scope.
+
+The source-only Blood SDK includes a [saved Compose decision consumer](sdk/blood/README.md#consume-an-existing-saved-compose-decision), using the existing trusted bridge. See [actual native interoperability qualification](qa/blood-saved-compose-qualification.json).

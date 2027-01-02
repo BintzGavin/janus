@@ -1,0 +1,210 @@
+namespace janus_saved_local;
+
+// Trusted existing Compose-decision bridge; never evaluates policies.
+// A dispatched failure makes this logical serial client inactive.
+pub struct Client { launcher: str, config: str, owner: str, active: bool }
+pub struct SavedReview { pub review: janus_local.Review, pub owner: str, pub pin: str }
+
+priv fn hex(s:str,n:u64) -> bool {
+    if s.len!=n { return false };
+    let i:u64=0;
+    while i<n {
+        let b=std.text.byte(s,i);
+        if !((b>=48 && b<=57)||(b>=97 && b<=102)) { return false };
+        i=i+1;
+    };
+    true
+}
+priv fn key(s:str) -> bool {
+    if s.len==0 || s.len>128 { return false };
+    let i:u64=0;
+    while i<s.len {
+        let b=std.text.byte(s,i);
+        if b<32 || b>126 { return false };
+        i=i+1;
+    };
+    true
+}
+priv fn nonnul(s:str) -> bool {
+    let i:u64=0;
+    while i<s.len { if std.text.byte(s,i)==0 { return false };i=i+1; };
+    true
+}
+pub fn open(launcher:str,config:str,owner:str) -> Client fails { janus_local.CallError } {
+    if !std.text.starts_with(launcher,"/") || !std.text.starts_with(config,"/") || owner.len==0 || !nonnul(launcher) || !nonnul(config) || !nonnul(owner) {
+        fail janus_local.CallError { message: "not dispatched: absolute launcher and config plus original owner required" }
+    };
+    Client { launcher:launcher.clone(),config:config.clone(),owner:owner.clone(),active:true }
+}
+pub fn Client.is_active(s:Client) -> bool { s.active }
+priv fn envelope(op:str,args:str) -> str { "{\"op\":\"$op\",\"args\":[$args]}" }
+
+// Validate duplicate decoded field names throughout the trusted bridge's
+// bounded JSON return, including application state; keep application schema
+// and general portable value validation with the original bridge.
+priv fn unique(c:std.json.Cursor,depth:u64) fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    if depth>128 { fail janus_local.CallError { message: "unconfirmed saved decision JSON depth" } };
+    if c.kind()? is std.json.Kind.Object {
+        let keys:std.Map<str,bool> = std.Map.new();
+        let fields=c;
+        while fields.next_field()? is Option.Some(f) {
+            let k=f.key_str()?;
+            if keys.contains_str(k) { fail janus_local.CallError { message: "unconfirmed duplicate saved decision field" } };
+            keys.insert(k.clone(),true);
+            unique(f.value,depth+1)?;
+        };
+    } else if c.kind()? is std.json.Kind.Array {
+        let rows=c;
+        while rows.next_elem()? is Option.Some(v) { unique(v,depth+1)? };
+    };
+}
+priv fn decode(line:str,owner:str,op:str) -> str fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    let c=std.json.Cursor.new(line);
+    if c.raw()?.len!=line.len || !(c.kind()? is std.json.Kind.Object) {
+        fail janus_local.CallError { message: "unconfirmed saved decision reply framing" }
+    };
+    unique(c,0)?;
+    let fields=c;
+    if !(fields.next_field()? is Option.Some(_)) || !(fields.next_field()? is Option.Some(_)) ||
+       !(fields.next_field()? is Option.Some(_)) || !(fields.next_field()? is Option.None) ||
+       c.field("owner")?.as_str()?!=owner || c.field("op")?.as_str()?!=op {
+        fail janus_local.CallError { message: "unconfirmed saved decision owner or operation mismatch" }
+    };
+    c.field("result")?.raw()?.to_str()?
+}
+
+priv fn exchange(mut s:Client,op:str,args:str) -> str needs { std.sys.Process }
+    fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    if !s.active { fail janus_local.CallError { message: "saved decision client inactive; no retry" } };
+    let request=envelope(op,args);
+    if request.len>=1048576 || request.contains("\n") || request.contains("\r") {
+        fail janus_local.CallError { message: "not dispatched: expected bounded request line" }
+    };
+    s.active=false;
+    let started=std.perf.now_ns();
+    let cmd=std.sys.command(s.launcher);
+    std.sys.arg(mut cmd,"compose-decision");
+    std.sys.arg(mut cmd,s.config);
+    std.sys.arg(mut cmd,s.owner);
+    let env:std.Vec<str> = std.Vec.new();
+    env.push("PATH=/usr/bin:/bin");env.push("LANG=C.UTF-8");
+    cmd.env=Option.Some { value:move env };
+    std.sys.timeout(mut cmd,5000000000u64);
+    let child=try { std.sys.spawn_stdin(cmd)? } catch {
+        _ => fail janus_local.CallError { message: "unconfirmed saved decision bridge did not start" },
+    };
+    let wire=request.clone();wire.push("\n");
+    let wrote=try { child.write_all(wire)?;true } catch { _ => false };
+    if !wrote {
+        child.abort();
+        fail janus_local.CallError { message: "unconfirmed saved decision input; recover original owner" }
+    };
+    child.close_stdin();
+    // Read stdout as bytes, not the standard lossy captured string. The
+    // trusted bridge emits only a bounded success frame or a short diagnostic.
+    let bytes=std.bytes.Bytes.new();
+    while true {
+        let elapsed=std.perf.now_ns()-started;
+        if elapsed>=5000000000u64 || bytes.len()>1048576 {
+            child.abort();
+            fail janus_local.CallError { message: "unconfirmed saved decision frame or deadline" }
+        };
+        let count=try { child.read_within(mut bytes,5000000000u64-elapsed)? } catch {
+            _ => { child.abort();fail janus_local.CallError { message: "unconfirmed saved decision stdout" } },
+        };
+        if count==0 { break };
+    };
+    let out=try { child.close()? } catch {
+        _ => fail janus_local.CallError { message: "unconfirmed saved decision transport" },
+    };
+    if !(out.status is std.sys.Exit.Code { code:0 }) || out.timed_out || out.stdout.len!=0 ||
+       out.stderr.len>1048576 || bytes.len()<2 || bytes.len()>1048576 {
+        fail janus_local.CallError { message: "unconfirmed saved decision process or frame" }
+    };
+    let line=try { bytes.to_str()? } catch {
+        _ => fail janus_local.CallError { message: "unconfirmed invalid UTF-8 saved decision reply" },
+    };
+    let pieces=std.text.split(line,"\n");
+    if pieces.len()!=2 || pieces[1]!="" || pieces[0].contains("\r") {
+        fail janus_local.CallError { message: "unconfirmed saved decision response framing" }
+    };
+    try { decode(pieces[0],s.owner,op)? } catch {
+        _ => fail janus_local.CallError { message: "unconfirmed malformed saved decision reply; recover original owner" },
+    }
+}
+priv fn check_id(id:str) fails { janus_local.CallError } {
+    if !hex(id,64) { fail janus_local.CallError { message: "not dispatched: expected saved review ID" } };
+}
+priv fn check_key(k:str) fails { janus_local.CallError } {
+    if !key(k) { fail janus_local.CallError { message: "not dispatched: expected printable request key" } };
+}
+priv fn receipt(raw:str,id:str,action:janus_local.Action) -> janus_local.Receipt
+    fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    let r=janus_local.protocol_recover_response(raw,id,action)?;
+    let revision=std.json.Cursor.new(r.state_json).field("revision")?.as_u64()?;
+    if !hex(r.id,32) || revision>9007199254740991u64 || revision!=r.base+1 {
+        fail janus_local.CallError { message: "unconfirmed saved decision receipt identity or revision" }
+    };
+    if r.parent is Option.Some(p) {
+        if !hex(p,32) { fail janus_local.CallError { message: "unconfirmed saved decision parent" } };
+    };
+    if action is .Adopt {
+        let input=std.json.Cursor.new(r.input_json);
+        if !hex(input.field("pin")?.as_str()?,64) || input.field("index")?.as_u64()? >9007199254740991u64 {
+            fail janus_local.CallError { message: "unconfirmed saved decision receipt input" }
+        };
+    };
+    r
+}
+pub fn Client.state(mut s:Client) -> str needs { std.sys.Process } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    let raw=exchange(mut s,"state","")?;
+    let c=std.json.Cursor.new(raw);
+    if !(c.kind()? is std.json.Kind.Object) || c.field("revision")?.as_u64()? >9007199254740991u64 {
+        fail janus_local.CallError { message: "unconfirmed invalid saved decision state" }
+    };
+    s.active=true;raw
+}
+pub fn Client.inspect(mut s:Client,id:str) -> SavedReview needs { std.sys.Process } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    check_id(id)?;
+    let raw=exchange(mut s,"inspect",std.json.encode(id))?;
+    let c=std.json.Cursor.new(raw);
+    let owner=c.field("owner")?.as_str()?;
+    let pin=c.field("pin")?.as_str()?;
+    let review=janus_local.protocol_inspect_response(raw,id)?;
+    if owner!=s.owner || !hex(pin,64) { fail janus_local.CallError { message: "unconfirmed saved review identity" } };
+    s.active=true;
+    SavedReview { review,owner,pin }
+}
+pub fn Client.evidence(mut s:Client,id:str) -> str needs { std.sys.Process } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    check_id(id)?;
+    let raw=exchange(mut s,"evidence",std.json.encode(id))?;
+    if !(std.json.Cursor.new(raw).kind()? is std.json.Kind.Object) { fail janus_local.CallError { message: "unconfirmed saved evidence" } };
+    s.active=true;raw
+}
+pub fn Client.approve(mut s:Client,id:str,index:u64,request:str) -> janus_local.Receipt needs { std.sys.Process } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    check_id(id)?;check_key(request)?;
+    if index==0 || index>9007199254740991u64 { fail janus_local.CallError { message: "not dispatched: expected non-current safe alternative index" } };
+    let raw=exchange(mut s,"approve","${std.json.encode(id)},$index,${std.json.encode(request)}")?;
+    let r=receipt(raw,id,janus_local.Action.Adopt)?;
+    if std.json.Cursor.new(r.input_json).field("index")?.as_u64()?!=index {
+        fail janus_local.CallError { message: "unconfirmed selected index; recover original owner" }
+    };
+    s.active=true;r
+}
+pub fn Client.undo(mut s:Client,id:str,request:str,approval_key:str,approval_receipt:str) -> janus_local.Receipt needs { std.sys.Process } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    check_id(id)?;check_key(request)?;check_key(approval_key)?;
+    if !hex(approval_receipt,32) { fail janus_local.CallError { message: "not dispatched: expected original approval receipt ID" } };
+    let raw=exchange(mut s,"undo","${std.json.encode(id)},${std.json.encode(request)},${std.json.encode(approval_key)},${std.json.encode(approval_receipt)}")?;
+    let r=receipt(raw,id,janus_local.Action.Undo)?;
+    if r.parent is Option.Some(p) {
+        if p!=approval_receipt { fail janus_local.CallError { message: "unconfirmed reversal parent" } };
+    } else { fail janus_local.CallError { message: "unconfirmed reversal parent" } };
+    s.active=true;r
+}
+pub fn Client.recover(mut s:Client,id:str,action:janus_local.Action,request:str) -> janus_local.Receipt needs { std.sys.Process } fails { janus_local.CallError,std.json.Bad,std.Malformed } {
+    check_id(id)?;check_key(request)?;
+    let a=if action is .Adopt {"adopt"} else {"undo"};
+    let raw=exchange(mut s,"recover","${std.json.encode(id)},\"$a\",${std.json.encode(request)}")?;
+    let r=receipt(raw,id,action)?;
+    s.active=true;r
+}

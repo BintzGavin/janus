@@ -730,6 +730,8 @@ The separate native handle uses the same trusted owner/configuration bridge,
 returns explicit keyed receipts, and requires reopening on an unconfirmed
 outcome. No native policy execution or new storage authority is introduced.
 
+For Blood applications, the separate [saved Compose decision source package](sdk/blood/README.md#consume-an-existing-saved-compose-decision) exposes typed inspection, explicit approval, original-key receipt recovery and reversal through the same trusted configuration bridge. It does not evaluate policies or replace the existing Blood registered-project or resident clients.
+
 ### Read-only normalized SQLite views
 
 A declarative normalized table mapping can include a trusted main-schema SQL

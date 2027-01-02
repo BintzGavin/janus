@@ -70,3 +70,97 @@ exercises registered SQLite and JSON providers, checks one stream launch
 instead of ten per fixture, and verifies that a mismatched committed decision
 stops further writes while the original receipt remains recoverable. This
 reduces process launches for repeated calls; latency depends on the workload.
+
+## Consume an existing saved Compose decision
+
+Use the separate local `saved` package (`janus_saved_local`) when your
+application needs to inspect and act on a saved JSON Compose review from a
+cooperating application-owned storage provider. It does not enroll an owner,
+evaluate policies or run a comparison. The existing registered-project and
+resident clients remain separate.
+
+Add the local path dependencies to your Blood application package’s `deps`
+(the example assumes a sibling Janus checkout), granting only `.Process`.
+The original library supplies the shared typed results and action enum:
+
+```blood
+Dep { name: "janus_saved_local", source: .Path { path: "../janus/sdk/blood/saved" }, caps: [.Process] },
+Dep { name: "janus_local", source: .Path { path: "../janus/sdk/blood/lib" }, caps: [.Process] }
+```
+
+The application needs an absolute trusted Janus launcher, an absolute
+configuration path, and the independently retained original owner. For example,
+a cooperating application executable may use this existing bridge configuration:
+
+```json
+{"schema":"janus.compose-decision/1","transport":"executable","executable":"/absolute/app-storage","args":["--resource","library-east"],"timeoutMs":1500}
+```
+
+For an application-owned HTTP endpoint, use the existing `http` configuration
+with an explicit endpoint and optional headers, timeout and CA file. See
+[the shared saved-decision configuration](../../NATIVE-TYPED.md#native-portal-saved-compose-decisions).
+Keep configuration private when it contains credentials; the application
+continues to own authorization, projection and atomic state/journal storage.
+
+```blood
+let c = janus_saved_local.open(launcher, config, original_owner)?;
+let card = c.inspect(review_id)?;
+let review = card.review;
+// Read review.quotes_json, card.pin and the current status before choosing.
+// Only after explicit approval of an eligible saved index and persistence
+// of the original identity and request key:
+// let adopted = c.approve(review_id, selected_index, approval_key)?;
+```
+
+The API returns `SavedReview` with the typed review, owner and evidence pin;
+`approve`, `undo` and `recover` return the existing typed receipt.
+`state()` and `evidence(review_id)` return application JSON.
+Use `undo(review_id, reversal_key, approval_key, adoption_receipt_id)` to
+reverse a still-current adoption. Retain the original owner, review ID, chosen
+index, request key and adoption receipt ID in durable application storage.
+
+Use one operation at a time. After a dispatched failure, the logical client
+becomes inactive. Reopen the same trusted configuration with the original owner
+and call `recover(review_id, janus_local.Action.Adopt, approval_key)`, or
+`Action.Undo` with the reversal key. Do not retry a mutation to discover whether
+it committed. Missing confirmation does not mean the application rolled back.
+
+The adapter starts one existing trusted bridge child per operation. It checks
+one LF-terminated response from raw stdout bytes, rejects invalid UTF-8 and
+duplicate decoded JSON field names, verifies owner and operation, and checks
+receipt identity, revision, selected index and reversal parent as applicable.
+The original bridge verifies saved evidence and request keys. These checks are
+not independent authentication of an untrusted bridge or arbitrary application
+schema. Requests and accepted replies are capped at 1 MiB including LF.
+The native command has a five-second budget; the bridge uses its existing
+shorter deadline. This is not a hard real-time guarantee or a hostile-child
+sandbox. The normal bridge emits only short diagnostics; the Blood standard
+library can still capture stderr before the adapter checks its size.
+
+The existing runnable `saved_example` workspace member accepts the same
+launcher/config/owner arguments. From the source checkout, with the installed
+Blood and Clang toolchain and its existing offline standard library:
+
+```sh
+cd sdk/blood
+blood build janus_saved_example.main --offline --release --opt 2 -o /tmp/janus-saved
+/tmp/janus-saved /absolute/janus/sdk/janus /absolute/config.json ORIGINAL_OWNER inspect REVIEW_ID
+```
+
+This inspects a real review already prepared by its cooperating application.
+The native qualification builds that source and exercises a Node-owned
+normalized SQLite library allocation and a separate loopback HTTP workshop.
+The Blood client selects an explicit nonwinner, returns the exact Node
+receipt, refuses stale state and a wrong reversal parent, recovers after the
+application commits and the reply is lost, and reverses without changing
+unrelated tenant rows. It also refuses malformed frames, a corrupted selected
+index after commit, oversized output and a nonresponsive child.
+
+Run the complete demonstrations from the checkout root:
+
+```sh
+python3 -BS qa/blood-saved-compose.py --blood "$(command -v blood)" --clang "$(command -v clang)"
+```
+
+Use the existing installed offline toolchain and a writable temporary compiler
+cache. This is a source package, not a native binary distribution.

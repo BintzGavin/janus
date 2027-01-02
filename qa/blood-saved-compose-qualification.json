@@ -1,0 +1,13 @@
+{
+  "base": "0537bb5e9f35b0de1e063a8be3d26a91856ea7e5",
+  "scope": "Separate Blood source consumer for saved Compose decisions via existing trusted local bridge. Absolute launcher and config, original owner, explicit selected index and receipt keys. No new native storage driver, changed existing SDK or registry package.",
+  "toolchain": {
+    "blood": "0.0.30 b47e811c",
+    "sha256": "40aa10632fa7fbcbbbd40fef9c830db6f9e4e7b67546ec5d76a7f82db5a077d4",
+    "clang": "19.1.7 pinned Linux GNU"
+  },
+  "native": "Actual normal SQLite library allocation and loopback HTTP workshop application, exact independently produced Node receipts, explicit nonwinner, stale raw state, precommit rollback, true postcommit loss, wrong parent and original recovery/reversal, unrelated tenant unchanged. Raw UTF8, duplicate decoded keys, wrong owner, extra LF, overlimit and deadline controls passed.",
+  "old_sdk": "Actual existing Blood resident and one-shot with native JSON and SQLite, exact receipts and one mutation on lost response; unchanged existing source.",
+  "independent": "GO scoped trusted serial bridge; no arbitrary child or bridge authentication, no general performance or hard real-time claim.",
+  "native_log_sha256": "e9d046d83436902a03353b5c088db621d85ff1969dab1b65e3bdeef156228af5"
+}

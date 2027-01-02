@@ -1,0 +1,9 @@
+Package {
+    name: "janus_saved_example"
+    entry: "janus_saved_example.main"
+    caps: [.Process, .Env, .Stdio]
+    deps: [
+        Dep { name: "janus_saved_local", source: .Path { path: "../saved" }, caps: [.Process] },
+        Dep { name: "janus_local", source: .Path { path: "../lib" }, caps: [.Process] }
+    ]
+}

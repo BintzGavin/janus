@@ -1,1 +1,1 @@
-Workspace { members: ["lib", "example", "warehouse", "resident", "resident_warehouse"] }
+Workspace { members: ["lib", "example", "warehouse", "resident", "resident_warehouse", "saved", "saved_example"] }

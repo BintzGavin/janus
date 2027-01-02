@@ -1,0 +1,51 @@
+namespace janus_saved_example;
+priv fn action(s:str) -> janus_local.Action fails {janus_local.CallError} {
+    if s=="adopt" { return janus_local.Action.Adopt };
+    if s=="undo" { return janus_local.Action.Undo };
+    fail janus_local.CallError {message:"invalid action"}
+}
+priv fn index(s:str) -> u64 fails {janus_local.CallError,std.json.Bad,std.Malformed} {
+    let n=std.json.Cursor.new(s);
+    if n.raw()?.len!=s.len { fail janus_local.CallError {message:"invalid index"} };
+    n.as_u64()?
+}
+priv fn run(mut c:janus_saved_local.Client,op:str,a:str,b:str,d:str,e:str) -> str needs {std.sys.Process}
+    fails {janus_local.CallError,std.json.Bad,std.Malformed} {
+    if op=="state" { return c.state()? };
+    if op=="inspect" { let r=c.inspect(a)?;return r.review.raw_json.clone() };
+    if op=="evidence" { return c.evidence(a)? };
+    if op=="approve" { let r=c.approve(a,index(b)?,d)?;return r.raw_json.clone() };
+    if op=="undo" { let r=c.undo(a,b,d,e)?;return r.raw_json.clone() };
+    if op=="recover" { let r=c.recover(a,action(b)?,d)?;return r.raw_json.clone() };
+    fail janus_local.CallError {message:"invalid operation"}
+}
+pub fn main() fails {janus_local.CallError,std.json.Bad,std.sys.IoError,std.Malformed} {
+    provide {std.sys.Host} {
+        let args=std.os.args();
+        if args.len()<4 { fail janus_local.CallError {message:"usage: launcher config owner op [args]"} };
+        let c=janus_saved_local.open(args[0],args[1],args[2])?;
+        let op=args[3].clone();
+        if !((op=="state" && args.len()==4)||(op=="inspect"||op=="evidence")&&args.len()==5||
+             (op=="approve"||op=="recover")&&args.len()==7||op=="undo"&&args.len()==8) {
+            fail janus_local.CallError {message:"operation arity"}
+        };
+        let a=if args.len()>4 {args[4].clone()} else {""};
+        let b=if args.len()>5 {args[5].clone()} else {""};
+        let d=if args.len()>6 {args[6].clone()} else {""};
+        let e=if args.len()>7 {args[7].clone()} else {""};
+        let out=try { run(mut c,op,a,b,d,e)? } catch {
+            janus_local.CallError {message} => {
+                if !c.is_active() {
+                    let refused=try { c.state()?;false } catch { _ => true };
+                    if !refused { fail janus_local.CallError {message:"inactive session dispatched"} };
+                    std.sys.Stdio.eprintln("inactive saved decision client; no further requests");
+                };
+                std.sys.Stdio.eprintln(message);
+                fail janus_local.CallError {message}
+            },
+            _ => ?,
+        };
+        std.sys.Stdio.write_out(out)?;
+        std.sys.Stdio.write_out("\n")?;
+    }
+}
