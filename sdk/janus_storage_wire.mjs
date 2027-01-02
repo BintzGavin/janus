@@ -1,5 +1,6 @@
 import {check,record} from './jh1.mjs'
-export const STORAGE_LIMIT=8*1024*1024
+import {STORAGE_LIMIT} from './janus_storage_frame.mjs'
+export {STORAGE_LIMIT}
 export function storageRequest(request){
   const input=Buffer.from(JSON.stringify(request)+'\n','utf8')
   check(input.length<=STORAGE_LIMIT,'storage request exceeds 8 MiB')

@@ -1,0 +1,1 @@
+{"id":"workshop","revision":3,"orders":[{"id":"wheel","minutes":40,"station":"A"},{"id":"light","minutes":30,"station":null},{"id":"brake","minutes":50,"station":null}],"capacity":{"A":90,"B":60},"notes":{"lastEditor":"offline","version":7}}

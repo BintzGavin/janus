@@ -524,3 +524,87 @@ async def handle_body(body: bytes) -> bytes:
 ```
 
 Pass exactly one complete, already bounded storage request body (8 MiB maximum); return the resulting bytes unchanged on success. The application endpoint owns authentication, authorization, request framing, streaming/body limits, deadlines and HTTP status handling. Both callbacks must be awaitable. Read returns the existing snapshot including any opaque wire-safe CAS prior; commit receives that original snapshot and proposed replacement and returns exactly `True` or `False`. A failure or cancellation after dispatch is not a negative CAS acknowledgement: do not retry mutations automatically. Reopen against the original owner and recover the original request key. The helper does not open sockets, begin transactions, shield cancellation, introduce a retry or change the synchronous producer. The existing Node executable/HTTP wire and Python HTTP consumer need no changes.
+
+## Browser-owned IndexedDB documents
+
+Browser applications can use their existing IndexedDB connection as the
+owner of one JSON-compatible document and decision journal. Use the
+browser-safe source export with an existing, already opened database and
+store. It does not include the Node policy evaluator or open a network
+connection.
+
+```js
+import {
+  indexedDBDocumentStore, handleStorageFrame
+} from '@swirlcreative/janus/browser-storage'
+
+const storage = indexedDBDocumentStore(existingDatabase, {
+  store: 'workshops',
+  key: 'workshop-1'
+})
+
+// Called only by your own authenticated, authorized application channel.
+// body is one complete bounded Uint8Array request.
+async function onStorageRequest(body) {
+  return await handleStorageFrame(body, storage)
+}
+```
+
+The application supplies the request/reply transport, request framing,
+origin checks, authentication, authorization and deadlines. Do not expose
+this handler directly to arbitrary pages or untrusted messages. The
+storage wire is the same bounded NDJSON request/reply used by the existing
+Node and Python clients. The browser helper returns a `Uint8Array`; the
+existing Node producer continues to return a `Buffer`. A trusted Node
+Compose client can use an application-owned async read/commit adapter
+that sends requests through your channel. Policies still execute in the
+trusted Node evaluator, not the browser storage producer.
+
+An existing flat record contains its application's `revision` and other
+ordinary JSON fields. Enrollment adds the reserved `_janus` journal
+field to that exact record. Use an existing out-of-line key or one
+simple property keyPath, with a nonempty well-formed string or safe
+integer key. Compound/nested key paths, missing records, reserved
+`revision`/`_janus` key paths and key changes are refused. The adapter
+does not create databases, stores or records, request permissions, or
+close the caller's connection. Non-JSON structured-clone values (such
+as dates, blobs, binary arrays and cyclic data) are outside the supported
+document boundary; Compose additionally requires its ordinary
+integer-safe state and metric subset.
+
+One native readonly transaction captures the isolated record. Commit
+opens one readwrite transaction on the same store, checks the exact
+canonical document and journal against the prior snapshot, and writes
+the new state and journal together only if they still match. It
+requests strict durability and confirms success only after the put request succeeds and the native
+transaction completes. A request error explicitly aborts the transaction,
+even if an application error listener cancels the default abort. A mismatch returns false without a
+write. A transaction failure rejects rather than inventing a negative
+acknowledgement. The app's other cooperating writers must preserve the
+journal and respect the revision protocol. The comparison includes
+same-revision state drift. There is no automatic retry, multi-record
+transaction coordinator, browser encryption, authentication service or
+power-loss guarantee. Browser-origin/profile storage and eviction
+remain application concerns.
+
+Keep the original owner and request key before an explicit approval.
+If a reply is lost after the browser transaction, the asynchronous
+client quarantines writes; reopen the same authorized database and
+owner, inspect or recover the original receipt, and reverse only with
+the normal explicit keyed undo.
+
+Actual local proof:
+`node qa/browser-storage.mjs /absolute/installed/playwright /absolute/chromium`.
+The test runs a real Chromium offline-workshop application in two
+same-origin tabs, an independent Node scoring oracle, an interleaving
+same-revision writer, a deliberate nonwinning adoption and injected lost
+reply after native committed write. It closes and reopens the persistent
+browser profile, recovers the exact receipt and reverses it, preserving
+unrelated app state and an unrelated record. Both simple inline and
+out-of-line keys are exercised. A unique-index put failure with an
+application error listener canceling the default abort is explicitly
+rejected and leaves the record unchanged. The existing Node strict-wire test
+`node qa/storage-handler.mjs` remains unchanged. The offline installed
+npm package and TypeScript DOM qualification is
+`python3 -BS qa/browser-storage-package.py PLAYWRIGHT_PATH CHROMIUM_PATH TSC_PATH`
+using the already installed tools.

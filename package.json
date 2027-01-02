@@ -20,6 +20,10 @@
       "types": "./sdk/janus_compose.d.mts",
       "import": "./sdk/janus_compose.mjs"
     },
+    "./browser-storage": {
+      "types": "./sdk/janus_browser_storage.d.mts",
+      "import": "./sdk/janus_browser_storage.mjs"
+    },
     "./intents": {
       "types": "./sdk/janus_intents.d.mts",
       "import": "./sdk/janus_intents.mjs"
