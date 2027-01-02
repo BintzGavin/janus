@@ -3,7 +3,7 @@ import {isAbsolute,join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {connect,read,register as registerNode} from './store.mjs'
 import {hash,raw,check,num,record} from './jh1.mjs'
-import {composeSnapshot} from './compose_snapshot.mjs'
+import {composeSnapshot,getComposeQuoteBatch} from './compose_snapshot.mjs'
 import * as python from './python.mjs'
 export const migrate=python.migrate,importRecheck=python.importRecheck
 export function register(project,spec,seed){
@@ -98,7 +98,17 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
         check(typeof metric==='string'&&metric&&['max','min'].includes(order),'choose metric and min or max')
         const xs=JSON.parse(raw(inputs)),s=view()
         xs.forEach(x=>validate(spec,x))
-        const quotes=xs.map(quote)
+        // Only the internal identity-view Compose app installs this hook.
+        // s is the freshly loaded transaction view, never a cached view.
+        // Generic application quote callbacks retain their exact old order,
+        // isolated input/state clones and verification.
+        const batch=comparisonInput&&process.env.JANUS_EXPERIMENTAL_COMPOSE_BATCH_QUOTES==='1'?getComposeQuoteBatch(app):undefined
+        const quotes=batch?batch(s,xs).map(q=>{
+          q=structuredClone(q)
+          check(record(q)&&typeof q[gate]==='boolean','missing eligibility')
+          return q
+        }):xs.map(quote)
+        check(quotes.length===xs.length,'missing eligibility')
         let winner=null
         quotes.forEach((q,i)=>{
           if(!q[gate])return

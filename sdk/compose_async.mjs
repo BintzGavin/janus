@@ -2,7 +2,7 @@ import {asyncDocumentProvider} from './janus.mjs'
 import {evaluate,need,digest,canonical,apply,offers,plain} from './compose_engine.mjs'
 import {planSource,extendInput,snapshotPlan,snapshotExtension} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
-import {composeSnapshot,validateReuse} from './compose_snapshot.mjs'
+import {composeSnapshot,validateReuse,registerComposeQuoteBatch} from './compose_snapshot.mjs'
 import {evaluateOffThread,workerDeadline} from './compose_worker.mjs'
 
 // Distinct async API; existing synchronous controllers and file session
@@ -22,6 +22,14 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     apply(s,x){need(active.pin===x.pin,'review mismatch');apply(s,active.bundle,x.index)},
     undo(s){apply(s,active.bundle,active.index,true)}
   }
+  registerComposeQuoteBatch(app,(s,xs)=>{
+    let checked=false
+    return xs.map(x=>{
+      need(active?.pin===x.pin,'state changed, recompare')
+      if(!checked){need(active.base===digest(s),'state changed, recompare');checked=true}
+      return active.quotes[x.index]
+    })
+  })
   const c=await asyncDocumentProvider(storage,app,{create,contract:'compose.json/1',gate:'eligible'})
   if(!create&&owner!==c.owner){c.close();throw Error('different owner')}
   async function exclusive(fn){

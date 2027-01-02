@@ -273,6 +273,34 @@ Available on synchronous-storage and awaitable JavaScript Compose
 sessions, including worker evaluation; not a portable cross-owner cache
 or a journal-retention mechanism.
 
+### Avoid repeated quote publication work in local JavaScript Compose
+
+For trusted identity-view local Compose document or memory sessions, the
+experimental `JANUS_EXPERIMENTAL_COMPOSE_BATCH_QUOTES=1` process environment
+setting checks the freshly loaded transaction state once, then publishes
+the already computed quotes in their original order. Set it before running
+Node; unset it to use the original path. It does not cache the state or
+skip the revision/pin check. Generic application providers retain their
+ordinary isolated quote callbacks, and a later keyed approval still checks
+the selected quote, state and compare-and-swap boundary as before.
+
+This profile changes neither review data nor ownership, eligibility, policy
+execution or receipt/recovery semantics. It is most useful when a plan has
+many alternatives or a large application state. It has not been generalized
+to unrelated providers or native/Python clients.
+
+On one ordinary Node 24.24.0 Linux host, two independent applications with
+63 variants, deterministic reused policy results and real SQLite document
+stores measured median warm comparison times of 92.37 vs 26.81 ms
+(maintenance work orders) and 83.95 vs 25.29 ms (inventory dispatch), over
+seven alternating pairs with the offline-installed source package. Separate
+instrumented controls measured quote-state digests 63 to 1 and full-state
+clones 69 to 6 for both applications. Same comparison pins, all drafts,
+metrics, eligibility and winners matched, with unchanged stale-state, CAS
+and recovery outcomes. These are scoped workloads, not a universal
+throughput or memory claim. Run `node qa/compose-quote-batch.mjs` from source
+for the actual replay, and use `node qa/compose-quote-batch.mjs ./sdk --counts` for instrumentation only.
+
 ## Run independent SQLite routes concurrently
 
 For trusted deterministic SQLite policies, add `"workers": 4` to a SQLite plan, or call `s.compare(files, routes=routes, workers=4)` from Python. The allowed range is one to eight. Omit the setting for ordinary serial evaluation. Each pending route gets an independent private in-memory database and freshly loaded application module as before; the pool starts clean Python processes instead of forking the application database connection. Existing whole-route reuse still applies. This is across-route concurrency, not shared intermediate SQLite state.

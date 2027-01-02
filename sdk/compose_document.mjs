@@ -1,7 +1,7 @@
 // One native document and one ordinary review. Input zero keeps the replay material.
 import {bindJson,memoryProvider,documentProvider,version,protocol} from './janus.mjs'
 import {apply,digest,need,offers,plain} from './compose_engine.mjs'
-import {composeSnapshot} from './compose_snapshot.mjs'
+import {composeSnapshot,registerComposeQuoteBatch} from './compose_snapshot.mjs'
 function bindProvider(open){
   need(version==='0.2.0-rc.16'&&protocol==='janus.local/1','expected RC16')
   let active
@@ -19,6 +19,14 @@ function bindProvider(open){
     apply(s,x){need(active.pin===x.pin,'review mismatch');apply(s,active.bundle,x.index)},
     undo(s){apply(s,active.bundle,active.index,true)}
   }
+  registerComposeQuoteBatch(app,(s,xs)=>{
+    let checked=false
+    return xs.map(x=>{
+      need(active?.pin===x.pin,'state changed, recompare')
+      if(!checked){need(active.base===digest(s),'state changed, recompare');checked=true}
+      return active.quotes[x.index]
+    })
+  })
   function wrap(api){
     function checkedInspect(r){
       const bundle=r.inputs[0].bundle
