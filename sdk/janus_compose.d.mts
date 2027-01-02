@@ -444,6 +444,10 @@ export type GroupedDocument<S extends RevisionState,G extends string,F extends E
 export function groupedDocumentStore<S extends RevisionState,R extends DocumentPair<S>,G extends string,F extends Exclude<Extract<keyof S,string>,'revision'|'_janus'>>(storage:DocumentStorage<S,R>,options:DocumentGroupOptions<G,F>):DocumentStorage<GroupedDocument<S,G,F>>
 export function asyncGroupedDocumentStore<S extends RevisionState,R extends DocumentPair<S>,G extends string,F extends Exclude<Extract<keyof S,string>,'revision'|'_janus'>>(storage:AsyncDocumentStorage<S,R>,options:DocumentGroupOptions<G,F>):AsyncDocumentStorage<GroupedDocument<S,G,F>>
 
+/** Existing app-owned JSON TEXT column with an explicit typed composite key.
+ * State and separate projection journal are committed within one transaction. */
+export function sqliteJSONColumnStore<S extends RevisionState=DocumentState>(db:SQLiteDocumentConnection,options:{resource:string;table:string;keys:Readonly<Record<string,string|number>>;column:string}):AsyncDocumentStorage<S,DocumentPair<S>&{resource:string;journal:string|null;readonly mappingFingerprint:string;projectionIdentity:string}>
+
 /** Explicit existing JSON files owned by one trusted dedicated local bare Git
  * ref. The revision file contains a JSON integer; journal is a separate path. */
 export function gitTreeProjectionStore<S extends RevisionState=DocumentState>(repository:string,options:{ref:string;revision:string;files:Record<Exclude<Extract<keyof S,string>,'revision'|'_janus'>,string>;journal:string}):Promise<AsyncDocumentStorage<S,DocumentPair<S>&{commit:string;mapping:string}>&{readonly repo:string;readonly ref:string}>

@@ -104,6 +104,28 @@ adapter, performs blocking local SQLite I/O. Equivalent application callback
 contracts share the same provider journal and receipt format; the Python/Node
 cross-runtime repair fixture verifies this without a JSON business-state row.
 
+## Existing JSON columns with composite application keys (Node SQLite)
+
+Use `sqliteJSONColumnStore` when an existing application stores its state in a JSON TEXT column selected by one or more typed business keys. Create the ordinary dedicated `janus_projection_journal` table once as part of your own migration, exactly as above. The adapter does not create tables or insert application rows.
+
+```js
+import {asyncDocumentSession,sqliteJSONColumnStore} from '@swirlcreative/janus/compose'
+const storage=sqliteJSONColumnStore(db,{
+  resource:'tenant-west/project-7',
+  table:'project_config',
+  keys:{tenant_id:'west',project_id:7},
+  column:'config_json'
+})
+const session=await asyncDocumentSession(storage,{create:true})
+// Retain session.owner; reopen with the same mapping and original owner.
+```
+
+The existing row's JSON object contains a nonnegative safe-integer revision and ordinary Janus-compatible values, with no reserved _janus field. No metadata is embedded in that JSON. The mapping pins the resource, schema definition, column and exact typed key values; declaration order of composite keys is immaterial. Select 1–8 keys, and exactly one existing ordinary main-table row must match with exact SQLite key types. Use a trusted idle DatabaseSync connection and a UTF-8 database; the mapped TEXT column is bounded to 1 MiB before values are decoded, and the normal stricter document limits apply. Malformed UTF-8, JSON, duplicate object keys and unsupported values reject. The mapped table must have no triggers; no writes to other rows or unrelated columns are allowed. Schema definition drift is refused.
+
+Reads pin the complete current logical JSON and its exact raw text in one transaction. Even a whitespace-only competing edit makes the earlier CAS stale. Metadata-only enrollment and review preserve the business bytes; a successful business edit writes the requested JSON value and increments revision exactly once. The changed JSON's formatting may change; reversal restores eligible logical state, not original formatting bytes. The same SQLite transaction publishes the selected JSON and the separate owner/journal. Existing exact CAS, rollback and original-key recovery apply. No external effects, automatic retry, database permission gate or distributed transaction is supplied.
+
+Run `node qa/sqlite-json-column.mjs` with Node 24 for native composite-key application and rollback/recovery controls.
+
 ## Application storage in another language
 
 `executableDocumentStore` connects Compose to a trusted local application executable without requiring the application to implement JavaScript storage callbacks. The application owns its storage transaction and journal; Janus still evaluates trusted JavaScript policy modules and never chooses or approves a mutation for you.
