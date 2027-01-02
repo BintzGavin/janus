@@ -4,7 +4,7 @@ import {validateNativeDraftBundle,requireSourceReplay} from './compose_native_dr
 import {planSource,extendInput,snapshotPlan,snapshotExtension} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
 import {previewOptions,selectedChanges} from './compose_preview.mjs'
-import {composeSnapshot,validateReuse,registerComposeQuoteBatch} from './compose_snapshot.mjs'
+import {composeSnapshot,validateReuse,registerComposeQuoteBatch,registerComposeReadBorrow} from './compose_snapshot.mjs'
 import {evaluateOffThread,workerDeadline} from './compose_worker.mjs'
 
 // Distinct async API; existing synchronous controllers and file session
@@ -25,6 +25,7 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     apply(s,x){need(active.pin===x.pin,'review mismatch');apply(s,active.bundle,x.index)},
     undo(s){apply(s,active.bundle,active.index,true)}
   }
+  registerComposeReadBorrow(app)
   registerComposeQuoteBatch(app,(s,xs)=>{
     let checked=false
     return xs.map(x=>{

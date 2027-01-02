@@ -3,7 +3,7 @@ import {isAbsolute,join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {connect,read,register as registerNode} from './store.mjs'
 import {hash,raw,check,num,record} from './jh1.mjs'
-import {composeSnapshot,getComposeQuoteBatch} from './compose_snapshot.mjs'
+import {composeSnapshot,getComposeQuoteBatch,hasComposeReadBorrow} from './compose_snapshot.mjs'
 import * as python from './python.mjs'
 export const migrate=python.migrate,importRecheck=python.importRecheck
 export function register(project,spec,seed){
@@ -70,6 +70,10 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
   let closed=false
   function run(op,id,index,options){
     check(!closed,'session closed')
+    const borrow=comparisonInput&&process.env.JANUS_EXPERIMENTAL_COMPOSE_READ_BORROW==='1'&&hasComposeReadBorrow(app)
+    // These results are assembled exclusively from already detached values.
+    // Keep the first journal clone and fresh view clone for external storage.
+    const detachedResult=borrow&&['state','inspect','composeSnapshot'].includes(op)
     return transaction(['review','resume','approve','undo'].includes(op),(data,log)=>{
       function reading(fn){
         if(spec.store==='json')return fn(structuredClone(data))
@@ -77,7 +81,7 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
         try{return fn(data)}finally{data.exec('PRAGMA query_only=OFF')}
       }
       function view(){
-        const s=structuredClone(reading(d=>app.view(d)))
+        const viewed=reading(d=>app.view(d)),s=borrow?viewed:structuredClone(viewed)
         check(num(s[clock]),'invalid revision')
         return s
       }
@@ -132,7 +136,7 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
         return {state,latest:latest?inspectDetails(saved(latest)):null}
       }
       if(op==='history'){
-        const rows=log.all()
+        const rows=borrow&&log.historyRows?log.historyRows():log.all()
         return structuredClone(archive.map(x=>x.card)).concat(rows.map((r,j)=>{
           const superseded=status(r)==='prepared'&&j<rows.length-1
           return {...card(r),superseded,displayStatus:superseded?'superseded':status(r),
@@ -150,7 +154,7 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
           return result(create(tail.details.inputs,'score','max',tail.card.id),true)
         }
       }
-      if(op==='review')return result(create(options.inputs,options.metric,options.order,log.latest()?.id??tail?.card.id??null))
+      if(op==='review')return result(create(options.inputs,options.metric,options.order,(borrow&&log.latestId?log.latestId():log.latest()?.id)??tail?.card.id??null))
       let r=saved(id===undefined?log.latest():log.get(id))
       if(op==='exportReview')return exportReview(index,r,clock)
       if(op==='inspect')return inspectDetails(r)
@@ -195,7 +199,7 @@ function localSession({app,identity,archive,transaction,close,receiptOperations=
       else{r.index=index;r.adopt=event}
       log.update(r)
       return options?.receipt?event:result(r)
-    })
+    },detachedResult)
   }
   return Object.freeze({owner,protocol,version,
     state:()=>run('state'),history:()=>run('history'),inspect:id=>run('inspect',id),
@@ -237,7 +241,7 @@ export function memoryProvider(initial,app,{clock='revision',gate='ok'}={}){
     return v
   }
   view(current)
-  function transaction(write,fn){
+  function transaction(write,fn,detachedResult=false){
     check(active&&!busy,'memory provider closed or busy')
     busy=true
     try{
@@ -247,10 +251,13 @@ export function memoryProvider(initial,app,{clock='revision',gate='ok'}={}){
         get:key=>structuredClone(rows.get(key)),
         latest:()=>structuredClone(rows.get(last)),
         all:()=>Array.from(rows.values(),v=>structuredClone(v)),
+        // Only localSession's exact internal read-borrow branch uses these.
+        // History maps private rows to cards; the returned cards are cloned.
+        historyRows:()=>Array.from(rows.values()),latestId:()=>last,
         insert:r=>{check(!rows.has(r.id),'duplicate review');next=r},
         update:r=>{check(rows.has(r.id),'missing review');next=r}
       }
-      const result=structuredClone(fn(draft,log))
+      const result=detachedResult?fn(draft,log):structuredClone(fn(draft,log))
       if(write){
         const state=structuredClone(draft)
         if(next){
@@ -331,7 +338,7 @@ export function documentProvider(storage,app,{contract,create=false,clock='revis
     save(first,{state:first.state,meta:{schema:'janus.document/1',owner,spec,serial:0,reviews:[]}})
   }else verify(first)
   let alive=true,busy=false
-  function transaction(write,fn){
+  function transaction(write,fn,detachedResult=false){
     check(alive&&!busy,'document closed or busy')
     busy=true
     try{
@@ -347,7 +354,7 @@ export function documentProvider(storage,app,{contract,create=false,clock='revis
         insert:r=>{check(!rows.some(x=>x.id===r.id),'duplicate review');change={at:rows.length,row:r}},
         update:r=>{const at=rows.findIndex(x=>x.id===r.id);check(at>=0,'missing review');change={at,row:r}}
       }
-      const value=structuredClone(fn(state,log))
+      const value=detachedResult?fn(state,log):structuredClone(fn(state,log))
       if(change||(write&&JSON.stringify(state)!==JSON.stringify(prior.state))){
         check(write&&num(prior.meta.serial+1),'cannot write document')
         const reviews=rows.slice()
@@ -421,7 +428,7 @@ export async function asyncDocumentProvider(storage,app,{contract,create=false,c
     catch(error){if(uncertain)error.owner=owner;throw error}
   }else verify(first)
   let alive=true,busy=false
-  async function transaction(write,fn){
+  async function transaction(write,fn,detachedResult=false){
     check(alive&&!busy,'document closed or busy')
     check(!write||!uncertain,'document commit outcome uncertain; reopen and inspect the original owner before another decision')
     busy=true
@@ -437,7 +444,7 @@ export async function asyncDocumentProvider(storage,app,{contract,create=false,c
         insert:r=>{check(!rows.some(x=>x.id===r.id),'duplicate review');change={at:rows.length,row:r}},
         update:r=>{const at=rows.findIndex(x=>x.id===r.id);check(at>=0,'missing review');change={at,row:r}}
       }
-      const value=structuredClone(fn(state,log))
+      const value=detachedResult?fn(state,log):structuredClone(fn(state,log))
       if(change||(write&&JSON.stringify(state)!==JSON.stringify(prior.state))){
         check(write&&num(prior.meta.serial+1),'cannot write document')
         const reviews=rows.slice()

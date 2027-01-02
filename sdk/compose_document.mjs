@@ -2,7 +2,7 @@
 import {bindJson,memoryProvider,documentProvider,version,protocol} from './janus.mjs'
 import {apply,digest,need,offers,plain} from './compose_engine.mjs'
 import {validateNativeDraftBundle} from './compose_native_drafts.mjs'
-import {composeSnapshot,registerComposeQuoteBatch} from './compose_snapshot.mjs'
+import {composeSnapshot,registerComposeQuoteBatch,registerComposeReadBorrow} from './compose_snapshot.mjs'
 function bindProvider(open){
   need(version==='0.2.0-rc.16'&&protocol==='janus.local/1','expected RC16')
   let active
@@ -21,6 +21,7 @@ function bindProvider(open){
     apply(s,x){need(active.pin===x.pin,'review mismatch');apply(s,active.bundle,x.index)},
     undo(s){apply(s,active.bundle,active.index,true)}
   }
+  registerComposeReadBorrow(app)
   registerComposeQuoteBatch(app,(s,xs)=>{
     let checked=false
     return xs.map(x=>{

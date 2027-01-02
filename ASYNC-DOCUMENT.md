@@ -1055,3 +1055,36 @@ under the two explicit environment values, and the ownership/recovery
 controls with `python3 -BS qa/staged_journal_controls.py`. The measurements
 are in `qa/staged_journal_qualification.json`. Leave the option unset or set
 it to 0 to use the original staged copy behavior.
+
+## Reduce copying for JavaScript Compose read paths
+
+With the existing Node source SDK, applications that retain many saved
+reviews can opt into a separate read-path optimization:
+
+```sh
+JANUS_EXPERIMENTAL_COMPOSE_READ_BORROW=1 node your_app.mjs
+```
+
+The option preserves the first detached state or selected saved-review copy
+for application-owned storage. It removes only redundant copies of already
+detached read-only results in the exact internal Compose identity-view path.
+For the private memory provider, history builds the small card list without
+cloning each full historical review. The returned cards are still detached.
+Generic callbacks, external row validation, compare/adopt/undo mutation,
+receipt and quote-batch behavior remain unchanged. The default remains off.
+
+Nine isolated native trial runs across two ordinary applications and memory
+and async storage modes preserved exact proof hashes and showed full
+workflow wall-time medians roughly 9–11% lower, but individual compare
+timings were mixed and peak RSS sometimes increased. Four additional exact
+physical-source runs with quote batching off produced median full-workflow
+wall time of 3,521→3,231 ms. Peak RSS was 222,074→222,860 KiB. At fifteen
+saved reviews in memory the measured history card path took 6.40→0.04 ms
+and 9.49→0.03 ms in the two applications. These results apply to the
+sampled journal read paths, not arbitrary comparison or simulation work.
+
+Run `node qa/compose-read-borrow-benchmark.mjs` and compare the explicit
+0/1 values. The independent custody checks are in
+`qa/compose-read-borrow-controls.mjs`; measured summaries are in
+`qa/compose-read-borrow-qualification.json`. Keep the option unset or 0
+if the application's own timings do not improve.
