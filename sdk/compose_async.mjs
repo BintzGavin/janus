@@ -2,6 +2,7 @@ import {asyncDocumentProvider} from './janus.mjs'
 import {evaluate,need,digest,canonical,apply,offers,plain} from './compose_engine.mjs'
 import {planSource,extendInput,snapshotPlan,snapshotExtension} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
+import {previewOptions,selectedChanges} from './compose_preview.mjs'
 import {composeSnapshot,validateReuse,registerComposeQuoteBatch} from './compose_snapshot.mjs'
 import {evaluateOffThread,workerDeadline} from './compose_worker.mjs'
 
@@ -96,6 +97,7 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
       return {...await review(bundle),maximum:spec.maximum,reused,extension:spec.extension,...(spec.prefixReuse!==undefined?{execution}:{})}
     }),
     evidence:id=>exclusive(async()=>(await inspect(id)).bundle),
+    previewChanges:(id,index,options)=>exclusive(async()=>{const limits=previewOptions(options);return selectedChanges(await inspect(id),index,limits)}),
     frontier:(id,objectives)=>exclusive(async()=>frontier((await inspect(id)).bundle,id,objectives)),
     replay:id=>exclusive(async()=>{
       const h=await inspect(id)

@@ -2,6 +2,7 @@ import {evaluate,need,digest,canonical} from './compose_engine.mjs'
 import {evaluateOffThread,workerDeadline} from './compose_worker.mjs'
 import {planSource,extendInput} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
+import {previewOptions,selectedChanges} from './compose_preview.mjs'
 import {validateReuse} from './compose_snapshot.mjs'
 import {bind,bindMemory,bindDocument} from './compose_document.mjs'
 import {sqliteDocumentStore} from './janus_sqlite_document.mjs'
@@ -82,6 +83,7 @@ function controller(c){
       return {...c.review(bundle),maximum:spec.maximum,reused,extension:spec.extension,...(spec.prefixReuse!==undefined?{execution}:{})}
     },
     evidence(id){return c.inspect(id).bundle},
+    previewChanges(id,index,options){const limits=previewOptions(options);return selectedChanges(c.inspect(id),index,limits)},
     frontier(id,objectives){return frontier(c.inspect(id).bundle,id,objectives)},
     async replay(id){
       const h=c.inspect(id)

@@ -273,6 +273,32 @@ Available on synchronous-storage and awaitable JavaScript Compose
 sessions, including worker evaluation; not a portable cross-owner cache
 or a journal-retention mechanism.
 
+### Preview only the changes in a selected saved alternative
+
+To inspect the archived result before making a decision, use the same JavaScript Compose session:
+
+```js
+const review = await session.compare(plan)
+const preview = await session.previewChanges(review.id, 1, {
+  maxChanges: 24, maxValueBytes: 256
+})
+console.log(preview)
+```
+
+The preview reads one verified saved review and returns its ID, pin, original revision, status, selected index and strategy, archived eligibility, writable field, canonical before/after SHA-256 and a bounded list of structural changes. No policy is replayed, no application or journal is written, and no approval is given. These are archived changes, not a verification that live state is still current or that an approval will succeed. Ordinary explicit approval and original-owner recovery remain unchanged.
+
+Paths are JSON Pointers relative to the writable field, with `~0` and `~1` escaping tilde and slash; the empty pointer denotes the whole field. Object keys are traversed in sorted order and equal-length arrays by position, not inferred row identity. A changed array length is one replacement of that subtree. Added and removed subtrees are single changes. Each side is absent, an owned inline JSON value, or a summary with canonical byte count and SHA-256. A path over 512 UTF-8 bytes is represented by null, its byte count and SHA-256 of the full pointer. It is not a usable shortened path.
+
+The default is 24 changes and 256 canonical bytes per inline side. Set 1–128 changes and 0–1,024 bytes per side. `changesTruncated` means at least one further change was omitted; `summarizedValues` and `summarizedPaths` count omitted detail in returned entries. `complete` is true only when none of those conditions apply. A summarized value cannot be reconstructed from its hash. Use full `evidence(id)` if you need the complete frozen archive. The preview bounds the returned detail, not underlying journal read size, engine/check time or authorization. It applies to existing synchronous and awaitable JavaScript Compose sessions.
+
+The two independent SQLite document applications in
+`node qa/compose-preview-changes.mjs` returned 21,965 vs 1,477 serialized JSON
+bytes (supplier reorder) and 22,222 vs 1,105 bytes (facility maintenance)
+for full archived evidence versus the selected preview. These are measured
+response sizes, not token counts, network traffic or guaranteed speed.
+Median local lookup times were roughly tied. The full archive remains
+available and verified before previewing.
+
 ### Avoid repeated quote publication work in local JavaScript Compose
 
 For trusted identity-view local Compose document or memory sessions, the

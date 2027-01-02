@@ -178,6 +178,42 @@ export interface Frontier<K extends string = string> {
   rows: FrontierRow<K>[]
 }
 
+/** Read-only archived selected-alternative preview; not authorization or a live-state check. */
+export interface PreviewChangesOptions {
+  maxChanges?: number
+  maxValueBytes?: number
+}
+export type PreviewValue =
+  | {kind:'absent'}
+  | {kind:'summary';bytes:number;sha256:string}
+  | {kind:'value';bytes:number;sha256:string;value:JsonValue}
+export type PreviewChange = (
+  | {path:string;pathBytes?:never;pathSha256?:never}
+  | {path:null;pathBytes:number;pathSha256:string}
+) & {
+  kind:'add'|'remove'|'replace'
+  before:PreviewValue
+  after:PreviewValue
+}
+export interface ChangePreview<W extends string=string> {
+  scope:'archived'
+  id:string
+  pin:string
+  index:number
+  strategy:string
+  eligible:boolean
+  status:ReviewStatus
+  revision:number
+  write:W
+  beforeDigest:string
+  afterDigest:string
+  changes:PreviewChange[]
+  changesTruncated:boolean
+  summarizedValues:number
+  summarizedPaths:number
+  complete:boolean
+}
+
 export type OwnerOptions =
   | { create: true; owner?: never; backend?: 'janus' }
   | { create?: false; owner: string; backend?: 'janus' }
@@ -234,6 +270,7 @@ export interface ComposeSession<
    * Returning a promise from the callback is rejected at runtime. */
   update(edit: (draft: S) => void): S
   evidence(id: string): Evidence<S, K, W>
+  previewChanges(id: string,index: number,options?: PreviewChangesOptions): ChangePreview<W>
   frontier(id: string, objectives: Partial<Record<K, Order>>): Frontier<K>
   approve(id: string, index: number, key: string): AdoptReceipt<S, K>
   undo(id: string, key: string, parentKey: string): UndoReceipt<S>
@@ -276,6 +313,7 @@ export interface AsyncComposeSession<
   update(edit: (draft: S) => void): Promise<S>
   inspect(id: string): Promise<ComposeInspection<S,K,W>>
   evidence(id: string): Promise<Evidence<S, K, W>>
+  previewChanges(id: string,index: number,options?: PreviewChangesOptions): Promise<ChangePreview<W>>
   frontier(id: string, objectives: Partial<Record<K, Order>>): Promise<Frontier<K>>
   approve(id: string, index: number, key: string): Promise<AdoptReceipt<S, K>>
   undo(id: string, key: string, parentKey: string): Promise<UndoReceipt<S>>
