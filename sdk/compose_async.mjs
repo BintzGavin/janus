@@ -1,5 +1,6 @@
 import {asyncDocumentProvider} from './janus.mjs'
 import {evaluate,need,digest,canonical,apply,offers,plain} from './compose_engine.mjs'
+import {validateNativeDraftBundle,requireSourceReplay} from './compose_native_drafts.mjs'
 import {planSource,extendInput,snapshotPlan,snapshotExtension} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
 import {previewOptions,selectedChanges} from './compose_preview.mjs'
@@ -13,6 +14,7 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
   need(backend==='janus','unknown controller')
   let active,busy=false,closed=false
   function prepare(bundle,index){
+    validateNativeDraftBundle(bundle)
     const pin=digest(bundle)
     active={bundle,index,pin,quotes:offers(bundle),base:digest(bundle.spec.base)}
     return pin
@@ -78,7 +80,9 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
       need(typeof compatible==='function','supply an application compatibility check')
       const archive=JSON.parse(canonical(evidence))
       need(digest(archive)===expectedPin,'archived evidence pin mismatch')
-      const saved=archive.spec,base=JSON.parse(canonical(await c.state()))
+      const saved=archive.spec
+      requireSourceReplay(saved)
+      const base=JSON.parse(canonical(await c.state()))
       need(saved?.schema==='compose.json/1'&&typeof saved.write==='string'&&saved.write!=='revision'&&
            Object.hasOwn(saved.base,saved.write)&&Object.hasOwn(base,saved.write),'incompatible archived write field')
       need(compatible(structuredClone(saved.base),structuredClone(base))===true,'incompatible recipient state')
@@ -91,7 +95,9 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     }),
     extend:(id,index,suffixes)=>exclusive(async()=>{
       const input=snapshotExtension(suffixes)
-      const parent=(await inspect(id)).bundle,spec=extendInput(parent,id,index,input,await c.state())
+      const parent=(await inspect(id)).bundle
+      requireSourceReplay(parent.spec)
+      const spec=extendInput(parent,id,index,input,await c.state())
       const {bundle,reused,execution}=await evaluate(spec)
       need(digest(bundle.variants[1])===digest(parent.variants[index]),'saved candidate replay changed')
       return {...await review(bundle),maximum:spec.maximum,reused,extension:spec.extension,...(spec.prefixReuse!==undefined?{execution}:{})}
@@ -101,6 +107,7 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     frontier:(id,objectives)=>exclusive(async()=>frontier((await inspect(id)).bundle,id,objectives)),
     replay:id=>exclusive(async()=>{
       const h=await inspect(id)
+      requireSourceReplay(h.bundle.spec)
       need(digest((await evaluate(h.bundle.spec)).bundle)===h.pin,'different outcome')
       return {id,pin:h.pin,matches:true}
     }),

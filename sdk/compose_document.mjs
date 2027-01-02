@@ -1,11 +1,13 @@
 // One native document and one ordinary review. Input zero keeps the replay material.
 import {bindJson,memoryProvider,documentProvider,version,protocol} from './janus.mjs'
 import {apply,digest,need,offers,plain} from './compose_engine.mjs'
+import {validateNativeDraftBundle} from './compose_native_drafts.mjs'
 import {composeSnapshot,registerComposeQuoteBatch} from './compose_snapshot.mjs'
 function bindProvider(open){
   need(version==='0.2.0-rc.16'&&protocol==='janus.local/1','expected RC16')
   let active
   function prepare(bundle,index){
+    validateNativeDraftBundle(bundle)
     const pin=digest(bundle)
     active={bundle,index,pin,quotes:offers(bundle),base:digest(bundle.spec.base)}
     return pin

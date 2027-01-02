@@ -89,6 +89,40 @@ The recipient must supply a synchronous compatibility predicate checking the act
 
 A native Python application can inspect, adopt, reverse and recover a previously evaluated Node Compose decision on the same cooperating owner and journal. It uses stored evidence and does not execute JavaScript. See [the cross-language saved-decision guide](CROSS-JSON-DECISIONS.md).
 
+## Compare data drafts with native Python application scoring
+
+Use the existing application-owned document client when the application already has its decision logic in Python. It can propose a finite set of alternate values for one writable field and score the current state plus each alternate directly in Python. For example, a repair application comparing different job allocations:
+
+```python
+from swirlcreative_janus_source.compose_document_client import ComposeDocumentClient
+
+def propose(state):
+    # Return named data-only replacements for the "schedule" field.
+    return {
+        "small": allocate_subset(state["schedule"]),
+        "large": allocate_more(state["schedule"]),
+    }
+
+def score(state):
+    return {"coverage": served_jobs(state["schedule"]),
+            "overtime": overtime_hours(state["schedule"])}
+
+with ComposeDocumentClient(storage, owner=original_owner) as session:
+    review = session.compare_drafts(
+        "schedule", propose, score,
+        metric="coverage", order="max",
+        maximum={"overtime": 4}, policy_id="repair-scheduler/v1",
+    )
+    # Inspect the stored evidence and select an eligible index explicitly.
+    # receipt = session.approve(review["id"], chosen_index, approval_key)
+```
+
+The caller supplies `allocate_subset`, `allocate_more`, `served_jobs`, and `overtime_hours` using its own trusted synchronous application logic. The client obtains one exact storage snapshot, calls the proposer once on a copy and freezes all draft values before scoring independently copied states. The score returns named safe-integer metrics. The current row is not an eligible change, constraints exclude violating alternatives, and ties retain declared order. The application owns score meaning, callback purity and side effects; the framework does not sandbox callbacks.
+
+The stored evidence kind is `compose.native-python-drafts/1`. It records the original state, ordered data-only alternatives, metrics, eligibility and policy identity, then publishes through existing exact owner CAS. The caller-supplied policy identifier is provenance, not authentication of Python code. Node and Python on the same cooperating owner/journal can inspect and explicitly select/recover/reverse the recorded alternatives; Node can preview changes and compare recorded metrics. The archive contains no JavaScript policy or scoring source. JavaScript replay, extension and re-evaluation on a different owner via compareArchived are unavailable for this evidence kind; create a fresh review with the trusted application callback instead. Existing JS-evaluated archives remain replayable with their recorded engine. An awaitable Python document client also exposes `await session.compare_drafts(...)` using synchronous application callbacks and its existing awaitable storage adapter.
+
+The actual reciprocal fixture is `qa/python-native-drafts.py`. See [cross-runtime evidence](CROSS-JSON-DECISIONS.md) for owner and recovery boundaries.
+
 ## Compare inline source from the CLI
 
 Use `janus compose compare PROJECT --stdin` or `janus compose extend PROJECT ID INDEX --stdin` to supply trusted inline source JSON without a temporary plan file. The JSON project must already be enrolled; decisions still require separate approval. See [CLI stdin input](COMPOSE-STDIN.md).

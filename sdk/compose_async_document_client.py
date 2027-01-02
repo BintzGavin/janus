@@ -1,9 +1,9 @@
-"""Awaitable client for an existing Node Compose JSON decision, no policy execution."""
+"""Awaitable saved-decision client and native Python direct-draft comparison."""
 if __package__:
-    from .compose_document_client import _Application,check
+    from .compose_document_client import _Application,check,_publish_native_drafts
     from .janus_async_document import async_document_provider
 else:
-    from compose_document_client import _Application,check
+    from compose_document_client import _Application,check,_publish_native_drafts
     from janus_async_document import async_document_provider
 
 class AsyncComposeDocumentClient:
@@ -19,6 +19,8 @@ class AsyncComposeDocumentClient:
         r=engine.inspect(id);b,pin=self._app.prepare(r)
         return {**r,'pin':pin,'bundle':b}
     async def state(self):return await self._api.state()
+    async def compare_drafts(self,write,propose,score,*,metric,order='max',maximum=None,policy_id):
+        return await self._api._run(True,lambda p:_publish_native_drafts(p,self._app,write,propose,score,metric=metric,order=order,maximum=maximum,policy_id=policy_id))
     async def history(self):
         return await self._api._run(False,lambda p:p._request('history',_history_check=self._app.prepare))
     async def inspect(self,id):
@@ -40,9 +42,9 @@ class AsyncComposeDocumentClient:
             return p._request('undoKeyed',id,key,parent,_receipt=True)
         return await self._api._run(True,reverse)
 
-async def async_compose_document_client(storage,*,owner):
-    """Open existing explicitly pinned owner and native journal; never enroll."""
-    check(type(owner)is str and owner,'supply the original owner')
+async def async_compose_document_client(storage,*,owner=None,create=False):
+    """Open an original owner or explicitly enroll; native drafts use trusted callbacks."""
+    check(type(create)is bool and (owner is None if create else type(owner)is str and bool(owner)),'enroll or supply original owner')
     app=_Application()
-    api=await async_document_provider(storage,app,contract='compose.json/1',owner=owner,gate='eligible')
+    api=await async_document_provider(storage,app,contract='compose.json/1',owner=owner,create=create,gate='eligible')
     return AsyncComposeDocumentClient(api,app)

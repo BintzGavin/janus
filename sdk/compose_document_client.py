@@ -1,7 +1,8 @@
-"""Native Python decision client for an existing Node Compose JSON document.
+"""Native Python decisions for a cooperating Compose JSON document.
 
-This does not execute, translate or replay JavaScript policies. It applies only
-a previously saved eligible projection, using the ordinary document journal.
+Consume saved eligible projections or record trusted native Python direct
+draft evaluations. Never execute, translate or replay JavaScript policies.
+Both paths use the ordinary application-owned document journal.
 """
 import copy,hashlib,json,re,threading
 from contextlib import contextmanager
@@ -37,6 +38,81 @@ def quote_bundle(bundle):
         check(type(v['label'])is str and type(v['eligible'])is bool and type(v['changed'])is bool,'invalid archived choice')
         out.append(dict(**metrics,strategy=v['label'],eligible=v['eligible'],excess=v['excess'],changed=v['changed'],effect=digest(v['draft'])))
     return out
+
+# A native direct-draft archive contains recorded application evaluations,
+# not executable or replayable JavaScript. Existing Compose receipts still
+# bind the complete immutable bundle and exact state before adoption.
+_NATIVE_DRAFT_ENGINE='compose.native-python-drafts/1'
+_NATIVE_METRIC_RESERVED={'strategy','eligible','excess','changed','effect'}
+def _native_name(x):
+    return type(x)is str and re.fullmatch('[a-zA-Z][a-zA-Z0-9_]{0,63}',x) is not None
+def _native_policy(x):
+    return type(x)is str and 1<=len(x)<=128 and all(32<=ord(c)<=126 for c in x)
+def _native_metrics(metrics,metric,maximum):
+    check(type(metrics)is dict and 1<=len(metrics)<=32 and all(_native_name(k) and k not in _NATIVE_METRIC_RESERVED and type(v)is int and abs(v)<=MAX for k,v in metrics.items()) and metric in metrics and set(maximum)<=set(metrics),'invalid native draft metrics')
+    return metrics
+def _native_variant(label,draft,metrics,spec):
+    maximum=spec['maximum'];metric=spec['metric']
+    _native_metrics(metrics,metric,maximum)
+    excess={k:metrics[k]-v for k,v in maximum.items() if metrics[k]>v}
+    check(all(v<=MAX for v in excess.values()),'native draft limit excess outside safe range')
+    changed=digest(draft)!=digest(spec['base'][spec['write']])
+    return dict(label=label,metrics=metrics,draft=draft,excess=excess,changed=changed,eligible=changed and not excess)
+def _native_spec(spec):
+    check(type(spec)is dict and set(spec)=={'engine','schema','write','metric','order','maximum','names','base','policyIdentity'} and spec['engine']==_NATIVE_DRAFT_ENGINE and spec['schema']=='compose.json/1','invalid native draft evidence')
+    base,write,metric,names,maximum=spec['base'],spec['write'],spec['metric'],spec['names'],spec['maximum']
+    check(type(base)is dict and num(base.get('revision')) and '_janus' not in base and _native_name(write) and write!='revision' and write in base and _native_name(metric) and metric not in _NATIVE_METRIC_RESERVED and spec['order'] in ('min','max') and _native_policy(spec['policyIdentity']),'invalid native draft plan')
+    check(type(names)is list and 1<=len(names)<=64 and all(_native_name(n) and n!='current' for n in names) and len(set(names))==len(names),'invalid native draft names')
+    check(type(maximum)is dict and len(maximum)<=32 and all(_native_name(k) and k not in _NATIVE_METRIC_RESERVED and type(v)is int and abs(v)<=MAX for k,v in maximum.items()),'invalid native draft limits')
+def _validate_native_bundle(bundle):
+    spec=bundle['spec']
+    if spec.get('engine')!=_NATIVE_DRAFT_ENGINE:return
+    _native_spec(spec)
+    check(type(bundle)is dict and set(bundle)=={'spec','scope','variants'} and bundle['scope']==digest(spec),'invalid native draft evidence scope')
+    variants=bundle['variants'];labels=['current',*spec['names']]
+    check(type(variants)is list and len(variants)==len(labels),'invalid native draft variants')
+    for v,label in zip(variants,labels):
+        check(type(v)is dict and set(v)=={'label','metrics','draft','excess','changed','eligible'} and v['label']==label,'invalid native draft variant')
+        expected=_native_variant(label,v['draft'],v['metrics'],spec)
+        check(digest(v)==digest(expected),'invalid native draft variant evidence')
+    check(digest(variants[0]['draft'])==digest(spec['base'][spec['write']]),'invalid current native draft')
+
+def _native_bundle(state,write,propose,score,*,metric,order='max',maximum=None,policy_id):
+    # Callbacks get independent plain JSON copies. They must be trusted and
+    # synchronous, and own their deterministic policy/units and side effects.
+    from inspect import isawaitable,iscoroutine
+    def call(fn,arg):
+        check(callable(fn),'expected native draft callback')
+        result=fn(copy.deepcopy(arg))
+        if isawaitable(result):
+            if iscoroutine(result):result.close()
+            raise ValueError('native draft callbacks must be synchronous')
+        return result
+    base=json.loads(canonical(state));maximum=copy.deepcopy({} if maximum is None else maximum)
+    # Validate mode before invoking application callbacks.
+    spec=dict(engine=_NATIVE_DRAFT_ENGINE,schema='compose.json/1',write=write,metric=metric,order=order,maximum=maximum,names=['placeholder'],base=base,policyIdentity=policy_id)
+    _native_spec(spec)
+    proposals=call(propose,base)
+    check(type(proposals)is dict,'expected named native draft proposals')
+    spec['names']=list(proposals);_native_spec(spec)
+    proposals={k:json.loads(canonical(v)) for k,v in proposals.items()}
+    variants=[]
+    for label,draft in [('current',base[write]),*proposals.items()]:
+        draft=json.loads(canonical(draft))
+        metrics=_native_metrics(call(score,{**base,write:draft}),metric,maximum)
+        metrics=json.loads(canonical(metrics))
+        variants.append(_native_variant(label,draft,metrics,spec))
+    bundle=dict(spec=spec,scope=digest(spec),variants=variants)
+    _validate_native_bundle(bundle)
+    return bundle
+
+def _publish_native_drafts(engine,app,write,propose,score,**options):
+    bundle=_native_bundle(engine.state(),write,propose,score,**options)
+    pin=digest(bundle);app.active=dict(bundle=bundle,index=None,pin=pin,quotes=quote_bundle(bundle),base=digest(bundle['spec']['base']))
+    choices=[dict(pin=pin,index=i)for i,_ in enumerate(bundle['variants'])]
+    choices[0]['bundle']=bundle
+    result=engine.review(choices,bundle['spec']['metric'],bundle['spec']['order'])
+    return {**result,'pin':pin,'maximum':bundle['spec']['maximum'],'reused':[],'evidenceKind':_NATIVE_DRAFT_ENGINE}
 
 class _Storage:
     """Quarantine writes after an adapter reports an uncertain commit."""
@@ -100,6 +176,7 @@ class _Application:
         inputs=r['inputs']
         check(type(inputs)is list and len(inputs)>0 and type(inputs[0])is dict and 'bundle'in inputs[0],'missing Compose evidence')
         bundle=inputs[0]['bundle'];pin=digest(bundle)
+        _validate_native_bundle(bundle)
         spec=bundle['spec'];base=spec['base'];write=spec['write'];variants=bundle['variants']
         check(spec.get('schema')=='compose.json/1' and type(write)is str and re.fullmatch('[a-zA-Z][a-zA-Z0-9_]*',write)and write!='revision'and
               type(base)is dict and write in base and num(base.get('revision'))and
@@ -135,15 +212,15 @@ class _Application:
     def undo(self,state):self._apply(state,self.active['index'],True)
 
 class ComposeDocumentClient:
-    """Borrow one existing document storage owner; execute no policy code."""
-    def __init__(self,storage,*,owner):
-        check(type(owner)is str and owner,'supply the original owner')
+    """Borrow or explicitly enroll an owner; native drafts use trusted callbacks."""
+    def __init__(self,storage,*,owner=None,create=False):
+        check(type(create)is bool and (owner is None if create else type(owner)is str and bool(owner)),'enroll or supply original owner')
         self._lock=threading.Lock();self._closed=False
         self._storage=_Storage(storage);self._app=_Application()
-        self._api=DocumentProvider(self._storage,self._app,contract='compose.json/1',gate='eligible')
-        if owner!=self._api.owner:
+        self._api=DocumentProvider(self._storage,self._app,contract='compose.json/1',gate='eligible',create=create)
+        if not create and owner!=self._api.owner:
             self._api.close();raise ValueError('different owner')
-        self._owner=owner
+        self._owner=self._api.owner
     @property
     def owner(self):return self._owner
     @contextmanager
@@ -165,6 +242,19 @@ class ComposeDocumentClient:
         return {**r,'pin':pin,'bundle':b}
     def state(self):
         with self._exclusive():return self._api.state()
+    def compare_drafts(self,write,propose,score,*,metric,order='max',maximum=None,policy_id):
+        with self._exclusive():
+            self._storage.allow_write()
+            # Use the same detached staging boundary as the async provider,
+            # retaining the exact opaque original storage snapshot for CAS.
+            if __package__:from .janus_async_document import _Stage
+            else:from janus_async_document import _Stage
+            prior=self._storage.read();self._api.verify(prior);stage=_Stage(prior)
+            with DocumentProvider(stage,self._app,contract='compose.json/1',gate='eligible') as engine:
+                result=_publish_native_drafts(engine,self._app,write,propose,score,metric=metric,order=order,maximum=maximum,policy_id=policy_id)
+            check(stage.next is not None,'missing staged native draft review')
+            check(self._storage.commit(prior,stage.next) is True,'document changed; reopen and inspect before another decision')
+            return result
     def history(self):
         with self._exclusive():return self._api._request('history',_history_check=self._app.prepare)
     def evidence(self,id):

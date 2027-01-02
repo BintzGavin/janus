@@ -33,9 +33,15 @@ The Python application provides trusted synchronous `read()` and `commit(prior,n
 
 The owner is pinned; no implicit enrollment, ownership transfer or translation between JSON-document and Python relational Compose profiles is performed. Use one outstanding operation per client; the shared resource adapter handles independently opened owners' CAS conflicts. The Python application retains its database connection.
 
-The client verifies the existing native decision, full canonical Compose evidence pin, quoted effects, writable field, metrics, saved base, and first-eligible-index tie semantics. It checks historical receipts against the pinned selected projection, exact input/quote, expected revision, request keys, and reversal parent. These are self-consistency checks, not authenticity or a policy replay. It applies the selected archived projection without executing score or policy source. This is intentionally **not** an evaluation implementation: Python does not compare, extend, replay, or authorize arbitrary JavaScript policy files. The Node evaluator remains responsible for preparing/replaying the evidence. The native Python relational SQLite Compose profile remains separate and unchanged.
+The client verifies the existing native decision, full canonical Compose evidence pin, quoted effects, writable field, metrics, saved base, and first-eligible-index tie semantics. It checks historical receipts against the pinned selected projection, exact input/quote, expected revision, request keys, and reversal parent. These are self-consistency checks, not authenticity or a policy replay. It applies the selected archived projection without executing score or policy source. The Python consumer does not evaluate, extend, replay or authorize arbitrary JavaScript policy files. The Node evaluator remains responsible for preparing/replaying JavaScript-source evidence. A separate native Python data-draft operation is available for application-owned scoring callbacks; it produces recorded, non-replayable evidence rather than JavaScript source. The native Python relational SQLite Compose profile remains separate and unchanged.
 
 The journal, archived evidence, and both application adapters must be trusted. Content hashes detect changes relative to saved evidence, but do not authenticate a maliciously rewritten database or prove that a policy is safe or semantically correct. Supported values match the existing Compose JSON subset; this is not a general serializer or schema migration.
+
+## Recorded native Python drafts consumed by Node
+
+A Python owner can use `compare_drafts` to record native application-scored alternatives without a JavaScript evaluator. The result is a separate evidence kind, `compose.native-python-drafts/1`. On the same owner and journal, the Node consumer validates recorded metrics and eligibility and can inspect, preview, explicitly adopt, recover or reverse; it cannot replay, extend or port the original Python callback. A new application-scored comparison must be made in Python. Ordinary JavaScript source-based reviews remain separate and do not reuse the native archive as executable policy.
+
+See [native Python scoring](COMPOSE.md#compare-data-drafts-with-native-python-application-scoring) and the reciprocal file-backed test `qa/python-native-drafts.py`.
 
 ## Lost replies
 

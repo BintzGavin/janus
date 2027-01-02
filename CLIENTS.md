@@ -469,6 +469,10 @@ and unchanged second-tenant data. This is a local application adapter
 qualification, not an included remote driver, distributed atomicity, or
 external-effect rollback.
 
+## Native Python application-scored drafts
+
+Both `ComposeDocumentClient` and the awaitable document client support `compare_drafts` using trusted synchronous Python proposal and score callbacks, explicit metric, constraints and application policy identity. The resulting same-owner recorded evidence is inspectable and adoptable by Node but has no replayable JS source. See [native Python scoring](COMPOSE.md#compare-data-drafts-with-native-python-application-scoring) for the complete workflow and recovery limits.
+
 ## Coordinate multiple existing JSON documents from Python
 
 Use `SQLiteJSONDocumentProjectionStore` and `AsyncSQLiteJSONDocumentProjectionStore` from `janus_sqlite_json_documents` to project several existing JSON TEXT documents under one logical write field and a separate application-owned revision. They use the same mapping identity, raw CAS and receipt journal as the Node adapter. See [the complete mapping and reciprocal recovery example](ASYNC-DOCUMENT.md#reopen-the-same-json-document-group-from-python). The awaitable wrapper performs local blocking SQLite I/O on the caller's connection; no remote transaction is introduced.

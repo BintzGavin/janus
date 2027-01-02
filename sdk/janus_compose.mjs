@@ -1,4 +1,5 @@
 import {evaluate,need,digest,canonical} from './compose_engine.mjs'
+import {requireSourceReplay} from './compose_native_drafts.mjs'
 import {evaluateOffThread,workerDeadline} from './compose_worker.mjs'
 import {planSource,extendInput} from './compose_sources.mjs'
 import {frontier} from './compose_frontier.mjs'
@@ -56,6 +57,7 @@ function controller(c){
       const archive=JSON.parse(canonical(evidence))
       need(digest(archive)===expectedPin,'archived evidence pin mismatch')
       const saved=archive.spec
+      requireSourceReplay(saved)
       const base=JSON.parse(canonical(c.state()))
       need(saved?.schema==='compose.json/1'&&typeof saved.write==='string'&&saved.write!=='revision'&&
            Object.hasOwn(saved.base,saved.write)&&Object.hasOwn(base,saved.write),
@@ -77,6 +79,7 @@ function controller(c){
     },
     async extend(id,index,suffixes){
       const parent=c.inspect(id).bundle
+      requireSourceReplay(parent.spec)
       const spec=extendInput(parent,id,index,suffixes,c.state())
       const {bundle,reused,execution}=await evaluate(spec)
       need(digest(bundle.variants[1])===digest(parent.variants[index]),'saved candidate replay changed')
@@ -87,6 +90,7 @@ function controller(c){
     frontier(id,objectives){return frontier(c.inspect(id).bundle,id,objectives)},
     async replay(id){
       const h=c.inspect(id)
+      requireSourceReplay(h.bundle.spec)
       need(digest((await evaluate(h.bundle.spec)).bundle)===h.pin,'different outcome')
       return {id,pin:h.pin,matches:true}
     },

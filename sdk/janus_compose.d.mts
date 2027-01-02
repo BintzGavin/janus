@@ -57,6 +57,7 @@ export interface Execution {
 }
 export interface ComposeSpec<S extends RevisionState, K extends string, W extends WritableField<S>> {
   engine: string
+  policyIdentity?: never
   node: string
   schema: 'compose.json/1'
   write: W
@@ -72,6 +73,14 @@ export interface ComposeSpec<S extends RevisionState, K extends string, W extend
   extension?: Extension
   portable?: { sourcePin: string }
 }
+/** Application-scored immutable native Python archive. The original callback
+ * remains application-owned; no JavaScript source replay is available. */
+export type NativePythonDraftSpec<S extends RevisionState,K extends string,W extends WritableField<S>> =
+  Pick<ComposeSpec<S,K,W>,'schema'|'write'|'metric'|'order'|'maximum'|'names'|'base'> & {
+    engine:'compose.native-python-drafts/1'
+    policyIdentity:string
+    node?:never;score?:never;programs?:never;routes?:never;prefixReuse?:never;extension?:never;portable?:never
+  }
 export interface Variant<K extends string, D> {
   label: string
   metrics: Metrics<K>
@@ -85,7 +94,7 @@ export interface Evidence<
   K extends string = string,
   W extends WritableField<S> = WritableField<S>
 > {
-  spec: ComposeSpec<S, K, W>
+  spec: ComposeSpec<S, K, W> | NativePythonDraftSpec<S, K, W>
   scope: string
   variants: Variant<K, S[W]>[]
 }
