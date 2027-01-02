@@ -120,3 +120,16 @@ registry release or npm/wheel native payload.
 ## Native C source client
 
 The optional Linux C11 ABI provides `janus_open_resident` in addition to its existing Unix-socket opener. Link the C/C++ source library and run the executable through this same supervisor. See [the C build and lifecycle guide](BRIDGE.md#use-an-existing-native-c-application-without-a-service-socket). No additional protocol, service, compiler or package dependency is required beyond the C/C++ host toolchain already used by the native client.
+
+## Java 21 source client
+
+The dependency-free [Java resident client](sdk/java/RESIDENT.md) reuses this
+same existing supervisor. Review/Receipt results are typed, the application
+explicitly selects a decision from immutable inspected evidence (rechecked
+before approval dispatch), and approval and reversal receipts are
+correlated with inspected and recovered original-owner evidence. The client
+has no independent deadline or process manager; the trusted supervisor owns
+those boundaries. After a dispatched refusal or unconfirmed result it retires
+the logical session. Reconnect with the original owner and recover the
+original key, without resending a mutation. The Java source-checkout fixture
+and actual JSON/SQLite qualification are in [the example](examples/java-resident/README.md).

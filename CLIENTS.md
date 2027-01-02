@@ -677,3 +677,15 @@ uses an actual Java-owned local snapshot and journal. Run
 `python3 -BS qa/java-owner/package.py` to compile the source and exercise
 installed Node and Python consumers through explicit decisions, cross-runtime
 original-key recovery after real postpublication child exit, reversal and stale CAS.
+
+### Java typed resident consumer
+
+For existing JVM applications, the source checkout also includes the Java 21
+[typed resident client](sdk/java/RESIDENT.md), distinct from the Java storage
+owner adapter. It uses the existing trusted Linux supervisor, validates
+review/receipt correlation, requires the immutable confirmed display for explicit
+approval and re-inspects it before dispatch, and uses original-key recovery for
+uncertain operations. No dependency or registry is needed.
+The [synthetic repair-slot example](examples/java-resident/README.md) has a
+real registered JSON/SQLite lifecycle proof:
+`python3 -BS qa/java-resident/lifecycle.py`.
