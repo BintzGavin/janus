@@ -464,6 +464,19 @@ export type JSONDocumentValue = JsonValue[] | { [key:string]:JsonValue }
 export type SQLiteJSONDocumentProjectionState<G extends string,D extends Readonly<Record<string,SQLiteJSONDocumentColumn>>> = RevisionState & Record<G,{[K in keyof D]:JSONDocumentValue}>
 export function sqliteJSONDocumentProjectionStore<G extends string,D extends Readonly<Record<string,SQLiteJSONDocumentColumn>>>(db:SQLiteDocumentConnection,options:{resource:string;revision:SQLiteJSONDocumentColumn;group:G;documents:D}):AsyncDocumentStorage<SQLiteJSONDocumentProjectionState<G,D>,DocumentPair<SQLiteJSONDocumentProjectionState<G,D>>&{resource:string;journal:string|null;readonly mappingFingerprint:string;projectionIdentity:string}>
 
+/** Caller-owned immutable content-addressed archive. Confirm durable put,
+ * retain exact content by pin, and return it unchanged on read. */
+export interface ComposeReviewArchive {
+  read(pin:string):unknown | PromiseLike<unknown>
+  put(pin:string,chunk:JsonValue):boolean | PromiseLike<boolean>
+}
+export interface ReviewArchiveHead {schema:'janus.compose-review-archive/1';pin:string;count:number;last:string}
+export interface ReviewArchiveCompaction {committed:boolean;archived:number;head:ReviewArchiveHead|null}
+export class ArchiveCommitUncertain extends Error {readonly owner:string;readonly head:ReviewArchiveHead}
+export function compactComposeReviews<S extends RevisionState,R extends DocumentPair<S>>(storage:AsyncDocumentStorage<S,R>,archive:ComposeReviewArchive,options:{owner:string;retainLatest?:number;maxArchive?:number;maxChunks?:number}):Promise<ReviewArchiveCompaction>
+export function inspectArchivedReview<S extends RevisionState,R extends DocumentPair<S>,K extends string=string,W extends WritableField<S>=WritableField<S>>(storage:AsyncDocumentStorage<S,R>,archive:Pick<ComposeReviewArchive,'read'>,options:{owner:string;review:string;maxChunks?:number}):Promise<ComposeInspection<S,K,W>&{archived:true;archivePin:string}>
+export function recoverArchivedReceipt<S extends RevisionState,R extends DocumentPair<S>,K extends string=string>(storage:AsyncDocumentStorage<S,R>,archive:Pick<ComposeReviewArchive,'read'>,options:{owner:string;review:string;action:'adopt'|'undo';key:string;maxChunks?:number}):Promise<Receipt<S,K>>
+
 /** Explicit existing JSON files owned by one trusted dedicated local bare Git
  * ref. The revision file contains a JSON integer; journal is a separate path. */
 export function gitTreeProjectionStore<S extends RevisionState=DocumentState>(repository:string,options:{ref:string;revision:string;files:Record<Exclude<Extract<keyof S,string>,'revision'|'_janus'>,string>;journal:string}):Promise<AsyncDocumentStorage<S,DocumentPair<S>&{commit:string;mapping:string}>&{readonly repo:string;readonly ref:string}>

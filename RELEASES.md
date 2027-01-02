@@ -18,3 +18,5 @@ Janus is language-independent. [Portal](https://github.com/BintzGavin/portal) is
 For a Python application that consumes a Node-prepared decision on the same cooperating JSON document, see [cross-language saved decisions](CROSS-JSON-DECISIONS.md).
 
 See the [integrated source qualification](qa/source-release-rc16.json) and [client guide](CLIENTS.md) for exact compatibility and recorded installation evidence.
+
+For long-lived direct-owner Compose journals, [explicit review compaction](ASYNC-DOCUMENT.md#compacting-a-long-lived-review-journal) keeps an active suffix and currently undoable actions while preserving original review and receipt identities in caller-owned immutable storage. See [qualification](qa/review-archive-qualification.json) for the measured wire-limit recovery and tested scope.

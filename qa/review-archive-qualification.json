@@ -1,0 +1,19 @@
+{
+  "base": "17e1388e542763002a6036f3486b61341c331887",
+  "scope": "Explicit Compose direct-owner review retirement into caller-owned durable immutable content-addressed chunks; no default changes or remote/distributed atomicity claim.",
+  "native": {
+    "workload": "360 work orders, three alternatives; 22+ actual reviews with protected current adoption",
+    "journal_before_bytes": 4704266,
+    "journal_after_bytes": 673007,
+    "wire_reply_after_bytes": 1503474,
+    "before_wire_limit": "Actual read rejected above 8 MiB",
+    "after_wire": "Actual subsequent comparison passed",
+    "historical_receipts": "Exact original adoption and undo recovered, old client active undo and subsequent comparison passed",
+    "shared_file": "Native Python and Node reciprocal archive read, actual raw stale CAS, old client and original receipts passed"
+  },
+  "independent_review": "GO: actual Node put refusal, CAS stale/uncertain, protected adoption, original keyed receipts, tampered/missing chunk/wrong owner/key and bound refusal.",
+  "installed": "Offline npm and Python wheel; repeated native heavy + shared-file QA passed; no registry publication.",
+  "types": "Strict source and installed TypeScript 5.9.3 and existing 5 fixtures passed; six expected-error controls.",
+  "regressions": "Four backend 64 route oracle each, installed preview, previous native Python drafts, reciprocal intent loss/receipt/stale/corrupt controls passed.",
+  "limitations": "Direct owner storage can compact an oversized journal; already-overflowing wire client cannot. Active-only old history, original ID required for archive lookups; archive traversal is bounded and scales with history. Caller owns archive integrity/durability/retention."
+}

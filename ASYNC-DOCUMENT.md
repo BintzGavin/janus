@@ -51,7 +51,7 @@ separately opened, caller-bound session and never automatically redispatches.
 
 `node qa/compose-async-worker.mjs` uses an actual worker-thread SQLite connection with normalized repair-job and tenant tables, plus an application-owned decision journal. The worker commits the exact projected job schedule and its journal in one SQL transaction. A separate database connection races with decisions, including an edit that omits the revision increment. The native test checks the independent scheduling outcomes, matching memory evidence, stale-state refusal, exact receipts and recovery when the worker exits after SQL COMMIT, reversal, uncertain enrollment, and unchanged other-tenant rows.
 
-This is a generic **adapter contract** and a qualified local SQLite example. It does not include a PostgreSQL, Redis or other database-server driver, authenticate a remote database or policy archive, provide distributed atomicity across independent resources, or reverse external effects. The application's driver and transaction implementation determine consistency, durability, timeouts and identity. History is still retained within the document metadata and subject to the existing evidence-size limits. Use trusted deterministic policy code; this is not a sandbox. The JavaScript interface has strict TypeScript source and installed-package checks. The Python source has a separate awaitable application-owned document adapter; see CLIENTS.md for its exact contract and native qualification.
+This is a generic **adapter contract** and a qualified local SQLite example. It does not include a PostgreSQL, Redis or other database-server driver, authenticate a remote database or policy archive, provide distributed atomicity across independent resources, or reverse external effects. The application's driver and transaction implementation determine consistency, durability, timeouts and identity. Active history is retained within the document metadata and subject to the existing evidence-size limits; explicit review compaction is described below. Use trusted deterministic policy code; this is not a sandbox. The JavaScript interface has strict TypeScript source and installed-package checks. The Python source has a separate awaitable application-owned document adapter; see CLIENTS.md for its exact contract and native qualification.
 
 ## Normalized application tables (Node SQLite)
 
@@ -265,10 +265,114 @@ store twice (input and fresh publication pair), not four times, whether or not
 any prior route can ultimately be reused.
 Explicit reuse:false still reads only the current view and the new publication
 pair. This removes repeated full snapshot exchanges for executable and HTTP
-stores as journals grow; it does not change the full-snapshot wire format,
-journal retention or size limits. Large persistent histories will eventually
-require a different storage organization; the source adapter does not claim
-constant-size exchanges or universal speed.
+stores as journals grow; it does not change the full-snapshot wire format
+or size limits. The optional archive API below can explicitly retire old
+reviews into caller-owned immutable storage. Neither path claims constant-size
+exchanges or universal speed.
+
+## Compacting a long-lived review journal
+
+A persistent application owner can accumulate a large journal even when business
+state stays small. Use explicit review compaction to move retired reviews into
+application-owned immutable archive storage without changing the business
+state or its revision. The current owner, original review IDs and receipt keys
+remain the same. Compaction is optional; existing sessions do not automatically
+archive or delete history.
+
+```ts
+import {
+  compactComposeReviews, inspectArchivedReview, recoverArchivedReceipt,
+  type ComposeReviewArchive
+} from '@swirlcreative/janus/compose'
+
+// These are application-owned durable storage operations (not SDK drivers).
+const archive: ComposeReviewArchive = {
+  put: (pin, chunk) => app.putImmutableReviewChunk(pin, chunk),
+  read: pin => app.readReviewChunk(pin)
+}
+
+// Reuse the exact document storage adapter and independently saved owner.
+const outcome = await compactComposeReviews(storage, archive, {
+  owner, retainLatest: 2, maxArchive: 32
+})
+if (outcome.committed) console.log(outcome.archived)
+
+// Only for a review that has actually been retired.
+const saved = await inspectArchivedReview(storage, archive, {
+  owner, review: retiredReviewId
+})
+const receipt = await recoverArchivedReceipt(storage, archive, {
+  owner, review: saved.id, action: 'adopt', key: originalApprovalKey
+})
+```
+
+The synchronous Python equivalent uses the same document storage contract
+and an archive object exposing `put(pin, chunk)` and `read(pin)`:
+
+```python
+from swirlcreative_janus_source.compose_review_archive import (
+    compact_compose_reviews, inspect_archived_review, recover_archived_receipt,
+)
+
+outcome = compact_compose_reviews(storage, archive, owner=owner,
+                                  retain_latest=2, max_archive=32)
+if outcome["committed"]:
+    print(outcome["archived"])
+saved = inspect_archived_review(storage, archive, owner=owner,
+                                review=retired_review_id)
+receipt = recover_archived_receipt(storage, archive, owner=owner,
+                                   review=saved["id"], action="adopt",
+                                   key=original_approval_key)
+```
+
+Both implementations keep the latest reviews and any unreversed adoption that
+can still be current. Retired records keep their original lineage links even
+when retained reviews are interleaved. Archive lookup verifies the content
+pins, original owner and complete review lineage; it does not execute saved
+policies or authorize an adoption. Recover an already-recorded receipt with
+its original action and request key. Active reviews, including the still-current
+adoption and its reversal, continue through the ordinary session API. A retired
+review cannot be independently approved or reversed through the archive API.
+
+**Storage responsibilities.** Return `true` from `put` only after durable
+publication of immutable content under the exact supplied pin. A repeated put
+of identical content must be safe; never overwrite different content at that
+pin. Read must return the exact JSON content, including all original evidence.
+Keep referenced archive chunks private and available for the lifetime of the
+journal. The SDK writes and verifies chunks before one exact live-state and
+journal CAS. A rejected CAS preserves live history and may leave unreferenced
+archive chunks. If the commit outcome is uncertain, `ArchiveCommitUncertain`
+carries the original owner and attempted archive head (Python:
+`error.owner`, `error.head`). Reopen the original resource and check its
+actual journal head before another compaction. Do not retry blindly or delete
+chunks based only on an error. This is an application-owned durability contract,
+not a distributed transaction, backup service or automatic retention policy.
+
+**Bounds.** Retain 1–32 latest reviews (default 2); archive up to 64 eligible
+reviews per call (default 64). Each immutable chunk is bounded to 1 MiB
+canonical encoded JSON, with a default 256-chunk traversal limit (configurable
+up to 4,096). Lookup checks the full bounded archive and active lineage, so
+archive traversal is not constant-time. Compact from the original authorized
+storage adapter before the full-snapshot wire reaches its 8 MiB frame limit.
+If already over that limit, maintenance requires a direct adapter that can read
+and commit the actual existing journal. Ordinary older session clients see only
+active history after compaction; use the archive-aware API for retired IDs.
+
+**Verified example.** In a local SQLite work-order example with 360 jobs and
+three alternatives per review, 20 saved comparisons made the ordinary portable
+read exceed the 8 MiB frame limit. In a separate continuation with more than 20
+reviews, explicit compaction reduced the live journal from 4,704,266 to
+673,007 bytes; the actual portable read returned a 1,503,474-byte frame.
+The test retained current undo, preserved original links and exact recovered
+receipts, rejected stale CAS and damaged archive contents, and reopened the
+same SQLite journal through both Python and Node. These are measured data
+sizes for this workload, not a general runtime or storage-compression claim:
+the full historical evidence still occupies application archive storage.
+
+Run `python3 -BS qa/compose-review-archive.py` (requires Node for the
+same-file peer checks). The JavaScript declarations cover the archive
+callbacks, typed state receipts, bounds, and uncertain publication error.
+
 
 ## Awaitable saved-decision consumers in Python
 

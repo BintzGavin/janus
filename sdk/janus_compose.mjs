@@ -117,3 +117,4 @@ export {sqliteTableProjectionStore} from './janus_sqlite_table_projection.mjs'
 export {groupedDocumentStore,asyncGroupedDocumentStore} from './janus_grouped_document.mjs'
 
 export {gitTreeProjectionStore} from './janus_git_tree.mjs'
+export {compactComposeReviews,inspectArchivedReview,recoverArchivedReceipt,ArchiveCommitUncertain} from './compose_review_archive.mjs'

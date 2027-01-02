@@ -14,6 +14,8 @@ The JavaScript Compose SDK also supports process-lifetime state and an applicati
 | `documentSession(storage,{create:true})` | Application-supplied isolated read and synchronous atomic compare-and-swap of the combined document and its metadata. |
 | `await asyncDocumentSession(storage,{create:true})` | Application-supplied asynchronous read and atomic compare-and-swap of state and receipts. See [the async adapter](ASYNC-DOCUMENT.md). |
 
+For long-lived application-owned document journals, [explicit review compaction](ASYNC-DOCUMENT.md#compacting-a-long-lived-review-journal) can retire old reviews into caller-owned immutable archive storage while preserving current undo and original receipt recovery.
+
 ```js
 import {memorySession, sqliteDocumentSession} from '@swirlcreative/janus/compose';
 
