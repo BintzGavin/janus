@@ -9,7 +9,7 @@ function projectionStore(db,{resource,readState,writeState},textIdentity){
   check(typeof resource==='string'&&resource.length>=1&&resource.length<=128&&resource.isWellFormed()&&!resource.includes('\0'),'invalid projection resource')
   check(typeof readState==='function'&&typeof writeState==='function','expected trusted projection callbacks')
   const select=db.prepare('SELECT body FROM main.janus_projection_journal WHERE resource COLLATE BINARY = ? LIMIT 2')
-  const insert=db.prepare('INSERT INTO main.janus_projection_journal(resource,body) VALUES (?,?)')
+  const insert=db.prepare('INSERT OR ABORT INTO main.janus_projection_journal(resource,body) VALUES (?,?)')
   const update=db.prepare('UPDATE OR ABORT main.janus_projection_journal SET body=? WHERE resource COLLATE BINARY = ? AND body COLLATE BINARY = ?')
   const total=db.prepare('SELECT CAST(total_changes() AS TEXT) AS n')
   const changes=()=>BigInt(total.all()[0].n)

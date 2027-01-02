@@ -430,10 +430,10 @@ export type SQLiteGroupedProjectionState<C extends Record<string,SQLiteProjectio
   Omit<SQLiteTableProjectionState<C>,G[keyof G][number]> &
   { [N in keyof G]: Pick<SQLiteTableProjectionState<C>,G[N][number]> }
 export function sqliteTableProjectionStore<const C extends Record<string,SQLiteProjectionCollection>,const G extends SQLiteProjectionGroups<C>>(
-  db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C;groups:G}
+  db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C;groups:G;partitionedTables?:readonly string[]}
 ):AsyncDocumentStorage<SQLiteGroupedProjectionState<C,G>,DocumentPair<SQLiteGroupedProjectionState<C,G>>&{resource:string;journal:string|null;readonly mappingFingerprint:string}>
 export function sqliteTableProjectionStore<const C extends Record<string,SQLiteProjectionCollection>>(
-  db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C;groups?:never}
+  db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C;groups?:never;partitionedTables?:readonly string[]}
 ):AsyncDocumentStorage<SQLiteTableProjectionState<C>,DocumentPair<SQLiteTableProjectionState<C>>&{resource:string;journal:string|null;readonly mappingFingerprint:string}>
 
 /** Group existing top-level fields into one logical editable field, retaining

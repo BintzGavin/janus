@@ -436,13 +436,33 @@ const storage=sqliteTableProjectionStore(db,{
 const session=await asyncDocumentSession(storage,{create:true})
 ```
 
-Create the same dedicated journal table using the application's migration shown above. The helper does not create business tables. It uses the existing projection adapter, exact CAS and complete post-write readback. Each collection is one ordinary main-schema table distinct from the revision table and other collections. Select all policy-relevant fields; immutable context collections can use an empty writable list. The key and scope are exact text or safe-integer values. Projected rows contain safe integers, well-formed text or null, not floats, blobs or Boolean coercions. Keys must be unique and stable within the scope; projected rows are sorted by key with binary collation. The complete projection remains subject to existing journal/evidence budgets. No joins, row creation/deletion, key changes, row reordering or writable-scope changes. Only changed rows and the revision row are written; trigger/cascade additional row mutations are rejected and the transaction rolls back. The application remains responsible for all relevant projected fields, schema and resource identity, ordinary data invariants, database durability and cooperating writes. Use the callback adapter for more complex mappings. These are trusted schema declarations, not an arbitrary user SQL facility.
+Create the same dedicated journal table using the application's migration shown above. The helper does not create business tables. It uses the existing projection adapter, exact CAS and complete post-write readback. By default, each collection is one ordinary main-schema table distinct from the revision table and other collections. Use the explicit partitioned-table option below for disjoint scopes in one table. Select all policy-relevant fields; immutable context collections can use an empty writable list. The key and scope are exact text or safe-integer values. Projected rows contain safe integers, well-formed text or null, not floats, blobs or Boolean coercions. Keys must be unique and stable within the scope; projected rows are sorted by key with binary collation. The complete projection remains subject to existing journal/evidence budgets. No joins, row creation/deletion, key changes, row reordering or writable-scope changes. Only changed rows and the revision row are written; trigger/cascade additional row mutations are rejected and the transaction rolls back. The application remains responsible for all relevant projected fields, schema and resource identity, ordinary data invariants, database durability and cooperating writes. Use the callback adapter for more complex mappings. These are trusted schema declarations, not an arbitrary user SQL facility.
 
 Run node qa/sqlite-table-projection.mjs on Node 24+. Actual tests compare a warehouse policy with memory evidence, choose an explicit nonwinner, verify changed-row count, stale same-revision refusal, keyed reversal and trigger rollback. A separate normalized service dispatch app verifies immutable context and scope isolation. The in-memory database demonstrates SQLite transactional behavior, not power-loss durability.
 
 The explicit resource label names one journal row. At enrollment, the helper atomically stores a versioned SHA-256 fingerprint of the complete declarative mapping in that row's metadata. Reuse the same resource label and mapping to reopen or recover. A different revision key, table, typed scope value, projected or writable columns, or collection execution order cannot reopen or newly enroll over that journal, even if both projections have identical current values. Equivalent field/writable declaration order is normalized. The fingerprint detects accidental mapping substitution; it is not authentication, a database identity proof, or protection against an application deliberately rewriting its own journal. Existing unbound callback-adapter journals are not automatically migrated; use their original adapter or a separate deliberate application migration. Do not ignore a mapping identity refusal or recreate its journal.
 
 Each snapshot also carries a read-only mapping fingerprint, including before enrollment. Pass the complete original snapshot back unchanged as the prior value. A snapshot from another mapping cannot be used for a direct commit even when no journal exists yet.
+
+#### Partition scopes in an existing table
+
+A normalized application can keep multiple scoped collections in one physical table. Opt in with `partitionedTables: ['inventory']` and define at least two distinct typed scopes on that table. Each collection must use the same scope column, primary-key column, complete fields and writable-field set. For example, an existing table can use `PRIMARY KEY(site, sku)` in a complete `STRICT, WITHOUT ROWID` definition, with `west` and `east` as two selected site values.
+
+```js
+const scope = site => ({
+  table: 'inventory', scopeColumn: 'site', scopeValue: site,
+  keyColumn: 'sku', fields: ['sku', 'qty', 'kind'], writable: ['qty']
+})
+const store = sqliteTableProjectionStore(db, {
+  resource: 'stock-transfer',
+  revision: { table: 'revisions', keyColumn: 'id', key: 'transfer', column: 'rev' },
+  collections: { west: scope('west'), east: scope('east') },
+  groups: { transfer: ['west', 'east'] },
+  partitionedTables: ['inventory']
+})
+```
+
+The grouped state can be reviewed, applied and reversed in one existing SQLite transaction; the other scopes remain outside it. Scope and key comparisons use BINARY semantics. A compatible primary-key/index can support indexed lookup; other collations or key order may require a scan. Enable foreign keys and use fixed membership, no main/temp triggers, views, owned-membership or revision-table overlap. Schema and mapping fingerprints are verified. An enrollment collision on a differently collated journal resource aborts rather than replacing a prior journal. Existing one-table defaults and fingerprints are unchanged. See `qa/sqlite-partitioned-cross.py` for a local cross-runtime lost-confirmation and reversal test. This is a single-database projection, not a cross-database transaction.
 
 The same declarative fixed-membership mapping is available in the
 [Python SQLite SDK](CLIENTS.md#declarative-normalized-table-projection-python-sqlite).

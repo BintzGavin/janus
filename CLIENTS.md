@@ -592,8 +592,8 @@ storage = AsyncSQLiteTableProjectionStore(
 
 The application's idle sqlite3 connection and existing
 `main.janus_projection_journal(resource,body)` remain caller-owned. The
-declarative helper checks ordinary distinct main tables and named writable
-columns, reads a deterministically key-sorted snapshot, and issues updates
+declarative helper defaults to ordinary distinct main tables (or explicitly
+partitioned scopes) and checks named writable columns, reads a deterministically key-sorted snapshot, and issues updates
 only to changed eligible fields and the exact revision row. Row membership,
 keys, ordering and read-only fields cannot change through the mapper. Every
 changed row and the revision must update exactly once; extra trigger or
@@ -785,6 +785,12 @@ TSC=/absolute/path/to/typescript/bin/tsc python3 -BS qa/sqlite-view-projection-p
 It checks inferred projected fields and disallows writable view fields and
 mixed view/table selectors. This is compile-time API guidance; the runtime
 mapping and transaction checks remain authoritative.
+
+### Partition scopes in one existing SQLite table
+
+Use `partitioned_tables=['inventory']` with `SQLiteTableProjectionStore` or `AsyncSQLiteTableProjectionStore` to map at least two distinct typed scope values of one existing ordinary table. Each named collection must declare the same complete fields, writable set, scope and key columns. The table must be `STRICT, WITHOUT ROWID` with a composite scope/key primary key, foreign keys enabled, and no main/temp triggers. This opt-in covers fixed membership; views, owned membership and revision-table overlap are excluded.
+
+For example, group the named `west` and `east` scopes as `groups={'transfer': ['west', 'east']}` while keeping one physical inventory table. Janus reads those scopes and commits the changed rows and journal in one SQLite transaction. Comparisons use BINARY semantics; a compatible index may allow scoped lookup. The original mapping fingerprints remain unchanged for users who do not opt in. See the [Node mapping example](ASYNC-DOCUMENT.md#partition-scopes-in-an-existing-table) and local `qa/sqlite-partitioned-cross.py` cross-language file-backed recovery and reversal test.
 
 ### Group normalized collections into one logical draft
 

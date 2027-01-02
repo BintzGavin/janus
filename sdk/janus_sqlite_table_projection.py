@@ -14,6 +14,7 @@ MAX_FIELDS = 32
 MAX_COLLECTIONS = 8
 SAFE = 2**53 - 1
 _NO_GROUPS = object()
+_NO_PARTITIONS = object()
 
 
 def _name(x):
@@ -61,7 +62,7 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
     Mapping keys intentionally match the Node options and fingerprint schema.
     The application owns the connection, schema, resource scope and durability.
     """
-    def __init__(self, db, *, resource, revision, collections, groups=_NO_GROUPS):
+    def __init__(self, db, *, resource, revision, collections, groups=_NO_GROUPS, partitioned_tables=_NO_PARTITIONS):
         check(not db.in_transaction, 'use an idle application SQLite connection')
         check(_exact(revision, ('table', 'keyColumn', 'key', 'column'))
               and all(_name(revision[k]) for k in ('table', 'keyColumn', 'column'))
@@ -105,7 +106,12 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
                 cursor.close()
 
         tables = dict(query("SELECT name,type FROM pragma_table_list WHERE schema='main'"))
-        used = set()
+        used, partitions = set(), {}
+        declared = [] if partitioned_tables is _NO_PARTITIONS else partitioned_tables
+        check(type(declared) is list and len(declared) <= MAX_COLLECTIONS and all(_name(t) for t in declared)
+              and len(set(declared)) == len(declared) and (partitioned_tables is _NO_PARTITIONS or bool(declared)), 'invalid partitioned tables')
+        shared = set(declared)
+        check(rv['table'] not in shared, 'revision table cannot be partitioned')
 
         def view_definition(view):
             rows = query("SELECT sql FROM main.sqlite_schema WHERE type='view' AND name COLLATE BINARY = ? LIMIT 2", (view,))
@@ -127,10 +133,10 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
                       'owned membership table must have no triggers')
             return hashlib.sha256(row[0][0].encode('utf-8')).hexdigest()
 
-        def verify_fields(table, cols, kind='table'):
+        def verify_fields(table, cols, kind='table', repeat=False):
             check(_name(table) and not table.lower().startswith('sqlite_')
                   and table.lower() != 'janus_projection_journal'
-                  and tables.get(table) == kind and table.lower() not in used,
+                  and tables.get(table) == kind and (table.lower() not in used or repeat),
                   'expected distinct main view' if kind == 'view' else 'expected distinct ordinary main tables')
             used.add(table.lower())
             actual = {r[1] for r in query('PRAGMA main.table_xinfo(' + _quote(table) + ')') if r[6] == 0}
@@ -158,7 +164,26 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             m = {**c, 'field': field, 'fields': list(c['fields']), 'writable': list(c['writable'])}
             check(not view or not m['writable'], 'view collections are read-only')
             source = m['view'] if view else m['table']
-            verify_fields(source, [m['scopeColumn'], *m['fields']], 'view' if view else 'table')
+            if source in shared:
+                check(not view and not owned, 'partitioned tables require fixed ordinary membership')
+                contract = raw(dict(scope=m['scopeColumn'], key=m['keyColumn'], fields=sorted(m['fields']), writable=sorted(m['writable'])))
+                p = partitions.get(source)
+                if p is not None:
+                    check(p['contract'] == contract and raw(m['scopeValue']) not in p['scopes'], 'partitioned scope overlaps or mapping differs')
+                else:
+                    check(source.lower() not in used, 'partitioned table overlaps another mapping')
+                definition = owned_definition(source, m['scopeColumn'], m['keyColumn'], m['fields'])
+                scope_type = next((r[2].upper() for r in query('PRAGMA main.table_xinfo(' + _quote(source) + ')') if r[1] == m['scopeColumn']), None)
+                check(scope_type == ('TEXT' if type(m['scopeValue']) is str else 'INTEGER'), 'partitioned scope has wrong SQLite type')
+                m['partitionedDefinition'] = definition
+                if p is not None:
+                    check(p['definition'] == definition, 'partitioned table definition changed')
+                    p['scopes'].add(raw(m['scopeValue']))
+                else:
+                    partitions[source] = dict(contract=contract, definition=definition, scopes={raw(m['scopeValue'])})
+                verify_fields(source, [m['scopeColumn'], *m['fields']], 'table', p is not None)
+            else:
+                verify_fields(source, [m['scopeColumn'], *m['fields']], 'view' if view else 'table')
             if view:
                 m['viewDefinition'] = view_definition(source)
             if owned:
@@ -176,6 +201,8 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
                 m['delete'] = 'DELETE FROM ' + table + where + ' AND ' + _quote(m['keyColumn']) + ' COLLATE BINARY = ?'
             mappings.append(m)
 
+        check(all(len(partitions.get(t, {}).get('scopes', ())) >= 2 for t in declared), 'partitioned table needs at least two distinct scopes')
+
         def read_state(_db):
             rev = query(rev_read, (rv['key'],))
             check(len(rev) == 1 and _same(rev[0][0], rv['key']) and num(rev[0][1]), 'invalid revision row')
@@ -187,6 +214,9 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
                 if 'ownedDefinition' in m:
                     check(owned_definition(m['table'], m['scopeColumn'], m['keyColumn'], m['fields']) == m['ownedDefinition'],
                           'owned membership table definition changed')
+                if 'partitionedDefinition' in m:
+                    check(owned_definition(m['table'], m['scopeColumn'], m['keyColumn'], m['fields']) == m['partitionedDefinition'],
+                          'partitioned table definition changed')
                 rows = query(m['read'], (m['scopeValue'],))
                 count += len(rows)
                 check(count <= MAX_ROWS, 'projection row limit exceeded')
@@ -251,6 +281,7 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             {**{k: m[k] for k in ('field', 'scopeColumn', 'scopeValue', 'keyColumn')},
              **({'view': m['view'], 'viewDefinition': m['viewDefinition']} if 'view' in m else {'table': m['table']}),
              **({'membership': 'owned', 'ownedDefinition': m['ownedDefinition']} if 'ownedDefinition' in m else {}),
+             **({'partitionedDefinition': m['partitionedDefinition']} if 'partitionedDefinition' in m else {}),
              'fields': sorted(m['fields']), 'writable': sorted(m['writable'])}
             for m in mappings])
         self._fingerprint = hashlib.sha256(raw(descriptor)).hexdigest()

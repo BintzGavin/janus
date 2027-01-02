@@ -11,7 +11,7 @@ const exact=(o,ks)=>record(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Ob
 const unique=a=>new Set(a).size===a.length
 const one=n=>n===1||n===1n
 const MAX_COLLECTIONS=8,MAX_FIELDS=32,MAX_ROWS=10000
-export function sqliteTableProjectionStore(db,{resource,revision,collections,groups}={}){
+export function sqliteTableProjectionStore(db,{resource,revision,collections,groups,partitionedTables}={}){
  check(db?.isTransaction===false,'use an idle application SQLite connection')
  check(exact(revision,['table','keyColumn','key','column'])&&name(revision.table)&&name(revision.keyColumn)&&name(revision.column)&&revision.keyColumn!==revision.column&&key(revision.key),'invalid revision row mapping')
  check(record(collections),'invalid collection mappings')
@@ -30,7 +30,11 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections,gro
  const stateFields=['revision',...entries.map(([f])=>f).filter(f=>!members.has(f)),...groupNames.keys()]
  const section=(state,field)=>members.has(field)?state[members.get(field)]:state
  const tables=new Map(db.prepare("SELECT name,type FROM pragma_table_list WHERE schema='main'").all().map(r=>[r.name,r.type]))
- const used=new Set()
+ const used=new Set(),partitions=new Map()
+ const declared=partitionedTables===undefined?[]:partitionedTables
+ check(Array.isArray(declared)&&declared.length<=MAX_COLLECTIONS&&declared.every(name)&&unique(declared)&&(partitionedTables===undefined||declared.length>0),'invalid partitioned tables')
+ const shared=new Set(declared)
+ check(!shared.has(revision.table),'revision table cannot be partitioned')
  let viewSQL
  function viewDefinition(view){
   viewSQL??=db.prepare("SELECT sql FROM main.sqlite_schema WHERE type='view' AND name COLLATE BINARY = ? LIMIT 2")
@@ -50,8 +54,8 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections,gro
   for(const schema of ['main','temp'])check(db.prepare("SELECT 1 FROM "+schema+".sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE=?").all(table).length===0,'owned membership table must have no triggers')
   return createHash('sha256').update(row[0].sql).digest('hex')
  }
- function fields(table,cols,kind='table'){
-  check(name(table)&&!/^sqlite_/i.test(table)&&table.toLowerCase()!=='janus_projection_journal'&&tables.get(table)===kind&&!used.has(table.toLowerCase()),kind==='view'?'expected distinct main view':'expected distinct ordinary main tables')
+ function fields(table,cols,kind='table',repeat=false){
+  check(name(table)&&!/^sqlite_/i.test(table)&&table.toLowerCase()!=='janus_projection_journal'&&tables.get(table)===kind&&(!used.has(table.toLowerCase())||repeat),kind==='view'?'expected distinct main view':'expected distinct ordinary main tables')
   used.add(table.toLowerCase())
   const actual=new Set(db.prepare('PRAGMA main.table_xinfo('+quote(table)+')').all().filter(r=>r.hidden===0||r.hidden===0n).map(r=>r.name))
   check(cols.every(c=>name(c)&&actual.has(c))&&unique(cols),'invalid projection columns')
@@ -67,7 +71,21 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections,gro
   const m={...c,fields:[...c.fields],writable:[...c.writable],field}
   check(!view||m.writable.length===0,'view collections are read-only')
   const source=view?m.view:m.table
-  fields(source,[m.scopeColumn,...m.fields],view?'view':'table')
+  const partitioned=shared.has(source)
+  if(partitioned){
+   check(!view&&!owned,'partitioned tables require fixed ordinary membership')
+   const contract=raw({scope:m.scopeColumn,key:m.keyColumn,fields:[...m.fields].sort(),writable:[...m.writable].sort()})
+   const p=partitions.get(source)
+   if(p)check(p.contract===contract&&!p.scopes.has(raw(m.scopeValue)),'partitioned scope overlaps or mapping differs')
+   else check(!used.has(source.toLowerCase()),'partitioned table overlaps another mapping')
+   const def=ownedDefinition(source,m.scopeColumn,m.keyColumn,m.fields)
+   const scopeType=db.prepare('PRAGMA main.table_xinfo('+quote(source)+')').all().find(r=>r.name===m.scopeColumn)?.type.toUpperCase()
+   check(scopeType===(typeof m.scopeValue==='string'?'TEXT':'INTEGER'),'partitioned scope has wrong SQLite type')
+   m.partitionedDefinition=def
+   if(p){check(p.definition===def,'partitioned table definition changed');p.scopes.add(raw(m.scopeValue))}
+   else partitions.set(source,{contract,definition:def,scopes:new Set([raw(m.scopeValue)])})
+   fields(source,[m.scopeColumn,...m.fields],'table',!!p)
+  }else fields(source,[m.scopeColumn,...m.fields],view?'view':'table')
   if(view)m.viewDefinition=viewDefinition(source)
   if(owned)m.ownedDefinition=ownedDefinition(source,m.scopeColumn,m.keyColumn,m.fields)
   const table='main.'+quote(source),where=quote(m.scopeColumn)+' COLLATE BINARY = ?'
@@ -80,6 +98,7 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections,gro
   }
   return m
  })
+ check(declared.every(t=>partitions.get(t)?.scopes.size>=2),'partitioned table needs at least two distinct scopes')
  const totals=db.prepare('SELECT CAST(total_changes() AS TEXT) AS n'),changes=()=>BigInt(totals.all()[0].n)
  function readState(){
   const rev=revRead.all(rv.key)
@@ -88,6 +107,7 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections,gro
   for(const m of mappings){
    if(m.view!==undefined)check(viewDefinition(m.view)===m.viewDefinition,'projection view definition changed')
    if(m.ownedDefinition!==undefined)check(ownedDefinition(m.table,m.scopeColumn,m.keyColumn,m.fields)===m.ownedDefinition,'owned membership table definition changed')
+   if(m.partitionedDefinition!==undefined)check(ownedDefinition(m.table,m.scopeColumn,m.keyColumn,m.fields)===m.partitionedDefinition,'partitioned table definition changed')
    const rows=m.read.all(m.scopeValue),keys=new Set();count+=rows.length
    check(count<=MAX_ROWS,'projection row limit exceeded')
    section(state,m.field)[m.field]=rows.map(r=>{
@@ -137,7 +157,7 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections,gro
  // Field and SET declaration order is immaterial; collection execution order
  // can affect SQL constraints, so retain it. Typed keys stay typed in raw().
  const binding={schema:'janus.sqlite-table-projection/1',fingerprint:createHash('sha256').update(raw({
-  resource,revision:rv,...(groupNames.size?{groups:Object.fromEntries(groupNames)}:{}),collections:mappings.map(m=>({field:m.field,...(m.view===undefined?{table:m.table}:{view:m.view,viewDefinition:m.viewDefinition}),scopeColumn:m.scopeColumn,scopeValue:m.scopeValue,keyColumn:m.keyColumn,...(m.ownedDefinition===undefined?{}:{membership:'owned',ownedDefinition:m.ownedDefinition}),fields:[...m.fields].sort(),writable:[...m.writable].sort()}))
+  resource,revision:rv,...(groupNames.size?{groups:Object.fromEntries(groupNames)}:{}),collections:mappings.map(m=>({field:m.field,...(m.view===undefined?{table:m.table}:{view:m.view,viewDefinition:m.viewDefinition}),scopeColumn:m.scopeColumn,scopeValue:m.scopeValue,keyColumn:m.keyColumn,...(m.ownedDefinition===undefined?{}:{membership:'owned',ownedDefinition:m.ownedDefinition}),...(m.partitionedDefinition===undefined?{}:{partitionedDefinition:m.partitionedDefinition}),fields:[...m.fields].sort(),writable:[...m.writable].sort()}))
  })).digest('hex')}
  const store=sqliteProjectionStore(db,{resource,readState,writeState})
  const matches=m=>exact(m,['schema','fingerprint'])&&m.schema===binding.schema&&m.fingerprint===binding.fingerprint
