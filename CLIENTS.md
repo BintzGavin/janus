@@ -469,6 +469,10 @@ and unchanged second-tenant data. This is a local application adapter
 qualification, not an included remote driver, distributed atomicity, or
 external-effect rollback.
 
+## Coordinate multiple existing JSON documents from Python
+
+Use `SQLiteJSONDocumentProjectionStore` and `AsyncSQLiteJSONDocumentProjectionStore` from `janus_sqlite_json_documents` to project several existing JSON TEXT documents under one logical write field and a separate application-owned revision. They use the same mapping identity, raw CAS and receipt journal as the Node adapter. See [the complete mapping and reciprocal recovery example](ASYNC-DOCUMENT.md#reopen-the-same-json-document-group-from-python). The awaitable wrapper performs local blocking SQLite I/O on the caller's connection; no remote transaction is introduced.
+
 ## Normalized application tables (Python SQLite)
 
 Use `SQLiteProjectionStore` when your local Python application already stores

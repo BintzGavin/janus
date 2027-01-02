@@ -155,7 +155,7 @@ Both runtimes normalize supported JSON numbers using JavaScript-compatible IEEE 
 
 Run `python -B qa/sqlite-json-column-cross.py` for two existing-schema applications using native Node and Python, both directions of confirmed process-loss recovery, typed key rejection, unrelated-row preservation and reversal.
 
-## Coordinate several existing JSON documents (Node SQLite)
+## Coordinate several existing JSON documents (Node and Python SQLite)
 
 A service may already keep routing, access rules and capacity in different JSON TEXT columns. Its revision can be a separate application column or table. Use the new projection instead of adding revision fields to business JSON or writing a custom mapper.
 
@@ -184,6 +184,38 @@ The application creates its own schema, revision row and existing dedicated `jan
 The projected state is `{revision, change: {routing, rules, limit}}`. A saved comparison writes the named group as one field. The adapter checks exact raw text and all prior selected state/journal data in the SQLite transaction, increments the external revision when required, and writes only changed documents. Several changed columns of the same physical row, including the revision, use one update so normal cross-column constraints see the complete change. Unchanged document bytes and unrelated rows/columns are preserved. Changed documents are canonically serialized; undo restores logical content, not old formatting.
 
 Use `create: true` for enrollment only, then reconnect with the identical mapping and recorded owner. On a possible committed response loss, stop writing and recover the original key before another decision. These are local application-owned transaction guarantees; the adapter neither creates nor synchronizes arbitrary external databases. See the executable tests `qa/sqlite-json-documents.mjs`, `qa/sqlite-json-documents-owner.mjs`, and `qa/sqlite-json-documents-exact-numbers.mjs`.
+
+### Reopen the same JSON document group from Python
+
+The Python source package supports the same mapping and journal. For example, reuse your existing SQLite connection and original owner:
+
+```python
+from swirlcreative_janus_source.janus_sqlite_json_documents import (
+    AsyncSQLiteJSONDocumentProjectionStore,
+)
+from swirlcreative_janus_source.compose_async_document_client import (
+    async_compose_document_client,
+)
+
+keys = {"tenant": "north", "service": 7}
+def col(table, column):
+    return {"table": table, "keys": keys, "column": column}
+
+store = AsyncSQLiteJSONDocumentProjectionStore(
+    db, resource="service-7", group="change",
+    revision=col("service_revisions", "rev"),
+    documents={
+        "routing": col("service_configs", "routing"),
+        "rules": col("service_configs", "rules"),
+        "limit": col("limits", "policy"),
+    },
+)
+session = await async_compose_document_client(store, owner=original_owner)
+```
+
+Use `SQLiteJSONDocumentProjectionStore` with `ComposeDocumentClient` for synchronous use. The Python awaitable wrapper still uses blocking local sqlite3 operations. Both runtimes use the identical typed scope, mapping fingerprint, exact raw JSON identity and journal. Store only mathematically exact safe-integer numbers, nested JSON object or array documents, well-formed text, Boolean and null. Reversal restores logical data, not original formatting of changed documents. Unchanged raw documents remain unchanged in either runtime.
+
+The reciprocal native test `qa/sqlite-json-documents-cross.py` uses the same application file and original owner across actual Node and Python calls, including committed process exit in both directions and original receipt recovery/reversal. The caller must retain the original owner and action key.
 
 ## Application storage in another language
 
