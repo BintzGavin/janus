@@ -509,3 +509,18 @@ booking fixture, a real independent Node comparison and Python saved
 decision client, lost/cancelled postcommit response recovery, TLS trust/host
 refusal and slow or truncated HTTP response controls. No external HTTPS
 deployment is exercised.
+
+### Awaitable application-owned Python storage producer
+
+Python applications can expose the existing storage wire from an asynchronous endpoint without blocking an async database driver. Use the same application-owned read and atomic CAS callbacks as the awaitable document provider:
+
+```python
+from swirlcreative_janus_source.janus_storage_handler import async_handle_storage_frame
+
+async def handle_body(body: bytes) -> bytes:
+    return await async_handle_storage_frame(
+        body, read=application_cas.read, commit=application_cas.commit
+    )
+```
+
+Pass exactly one complete, already bounded storage request body (8 MiB maximum); return the resulting bytes unchanged on success. The application endpoint owns authentication, authorization, request framing, streaming/body limits, deadlines and HTTP status handling. Both callbacks must be awaitable. Read returns the existing snapshot including any opaque wire-safe CAS prior; commit receives that original snapshot and proposed replacement and returns exactly `True` or `False`. A failure or cancellation after dispatch is not a negative CAS acknowledgement: do not retry mutations automatically. Reopen against the original owner and recover the original request key. The helper does not open sockets, begin transactions, shield cancellation, introduce a retry or change the synchronous producer. The existing Node executable/HTTP wire and Python HTTP consumer need no changes.

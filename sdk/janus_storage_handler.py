@@ -38,8 +38,7 @@ def _snapshot(x, require_meta=False):
     if type(x) is not dict or type(x.get('state')) is not dict or (require_meta or 'meta' in x) and type(x.get('meta')) is not dict:
         raise ValueError('invalid storage snapshot')
 
-def handle_storage_frame(frame, *, read, commit):
-    """One already bounded request body; no I/O, retries or transaction policy."""
+def _decode_request(frame):
     if type(frame) is not bytes or len(frame)>STORAGE_LIMIT or not frame.endswith(b'\n') or b'\n' in frame[:-1] or b'\r' in frame:
         raise ValueError('invalid storage request frame')
     row=json.loads(frame[:-1].decode('utf-8'),object_pairs_hook=_unique,parse_constant=_constant)
@@ -48,16 +47,33 @@ def handle_storage_frame(frame, *, read, commit):
         raise ValueError('invalid storage request envelope')
     op,args=row['op'],row['args']
     if op=='read' and not args:
-        result=read(); _snapshot(result)
-    elif op=='commit' and len(args)==2:
+        return op,args
+    if op=='commit' and len(args)==2:
         _snapshot(args[0]); _snapshot(args[1],True)
-        result=commit(*args)
-        if type(result) is not bool: raise ValueError('storage did not confirm CAS result')
-    else: raise ValueError('invalid storage operation')
+        return op,args
+    raise ValueError('invalid storage operation')
+
+def _encode_reply(op,result):
+    if op=='read':
+        _snapshot(result)
+    elif type(result) is not bool:
+        raise ValueError('storage did not confirm CAS result')
     _json_value(result)
     out=json.dumps({'result':result},ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8')+b'\n'
     if len(out)>STORAGE_LIMIT: raise ValueError('storage reply exceeds 8 MiB')
     return out
+
+def handle_storage_frame(frame, *, read, commit):
+    """One already bounded request body; no I/O, retries or transaction policy."""
+    op,args=_decode_request(frame)
+    result=read() if op=='read' else commit(*args)
+    return _encode_reply(op,result)
+
+async def async_handle_storage_frame(frame, *, read, commit):
+    """Await one application-owned read or CAS; transport and auth stay with caller."""
+    op,args=_decode_request(frame)
+    result=await (read() if op=='read' else commit(*args))
+    return _encode_reply(op,result)
 
 def serve_executable_storage(*,read,commit,stdin=None,stdout=None):
     """Read a complete bounded LF frame and EOF before invoking storage."""
