@@ -8,6 +8,8 @@ pub use serde_json::Value;
 use serde_json::{Map, Number};
 use serde::{Deserialize, Deserializer, de::{self, Visitor, MapAccess, SeqAccess}};
 
+pub mod storage;
+
 const SAFE: i64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

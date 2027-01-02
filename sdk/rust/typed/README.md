@@ -46,6 +46,23 @@ On failure, close and exit a resident app, then create a separately pinned
 connection to the original target and recover the original key. Invalid
 pre-dispatch arguments send no bytes.
 
+## Application-owned storage
+
+Implement `janus_local_typed::storage::Storage` for a local resource and
+use `serve_executable_storage` to serve one bounded read or compare-and-swap
+request. The application chooses its own resource and transaction. Keep
+the reviewed state, its compare identity, and the Janus receipt journal
+in the same atomic publication. See the runnable
+[dispatch example](examples/storage_dispatch.rs).
+
+Portable decimal numbers use correctly rounded binary64 values. Serde
+JSON integer and floating variants have representation-sensitive equality
+(e.g. `1` and `1.0`); do not assume raw `Value` equality is a
+cross-runtime semantic comparison. Use an application-owned opaque
+revision/stamp or a consistently normalized JSON comparison, within the
+same storage transaction. A false commit means no write occurred; an
+error after dispatch must be reconciled, never blindly retried.
+
 The checked-in lockfile pins the companion's optional Serde dependencies.
 With the official locked dependencies already in your authorized local
 Cargo cache, run:
