@@ -18,6 +18,7 @@ def _invalid_constant(value):
 
 class SQLiteProjectionStore:
     """An idle caller-owned sqlite3 connection; trusted synchronous mappers."""
+    _text_identity = False
     def __init__(self, db, *, resource, read_state, write_state):
         # Match JavaScript's well-formed UTF-16 string and length boundary.
         check(type(resource) is str and '\0' not in resource and
@@ -53,10 +54,14 @@ class SQLiteProjectionStore:
         check(len(rows) <= 1 and (not rows or type(rows[0][0]) is str),
               'invalid projection journal row')
         journal = rows[0][0] if rows else None
-        state = json.loads(_state_text(sync(self._read_state(self.db))))
+        projected = sync(self._read_state(self.db))
+        if self._text_identity:
+            check(type(projected) is dict and type(projected.get('identity')) is str, 'invalid projection text identity')
+        state = json.loads(_state_text(projected['state'] if self._text_identity else projected))
         self._active()
         check(self.db.total_changes == before, 'projection read must not write')
         pair = dict(state=state, resource=self.resource, journal=journal)
+        if self._text_identity:pair['projectionIdentity'] = projected['identity']
         if journal is not None:
             meta = json.loads(journal, parse_constant=_invalid_constant)
             check(type(meta) is dict, 'invalid projection journal')
@@ -84,14 +89,16 @@ class SQLiteProjectionStore:
               'journal' in prior and (prior['journal'] is None or type(prior['journal']) is str) and
               type(next) is dict and type(next.get('meta')) is dict,
               'invalid projection replacement')
+        if self._text_identity:check(type(prior.get('projectionIdentity')) is str, 'invalid projection text identity')
         old_state, new_state = _state_text(prior['state']), _state_text(next['state'])
         body = json.dumps(next['meta'], ensure_ascii=False, allow_nan=False, separators=(',', ':'))
         self.db.execute('BEGIN IMMEDIATE').close()
         try:
             now = self._snapshot()
-            if now['journal'] != prior['journal'] or _state_text(now['state']) != old_state:
+            if now['journal'] != prior['journal'] or _state_text(now['state']) != old_state or (self._text_identity and now['projectionIdentity'] != prior['projectionIdentity']):
                 self.db.execute('ROLLBACK').close()
                 return False
+            final_identity = now.get('projectionIdentity')
             if new_state != old_state:
                 check(next['state']['revision'] == now['state']['revision'] + 1,
                       'expected exactly one projection revision')
@@ -100,6 +107,7 @@ class SQLiteProjectionStore:
                 mapped = self._snapshot()
                 check(_state_text(mapped['state']) == new_state and mapped['journal'] == now['journal'],
                       'projection mapper did not produce exactly the requested state')
+                final_identity = mapped.get('projectionIdentity')
             before = self.db.total_changes
             if now['journal'] is None:
                 cursor = self.db.execute(
@@ -116,7 +124,7 @@ class SQLiteProjectionStore:
             finally:
                 cursor.close()
             final = self._snapshot()
-            check(final['journal'] == body and _state_text(final['state']) == new_state,
+            check(final['journal'] == body and _state_text(final['state']) == new_state and (not self._text_identity or final['projectionIdentity'] == final_identity),
                   'projection write changed unexpectedly')
             self.db.execute('COMMIT').close()
             return True
@@ -124,6 +132,11 @@ class SQLiteProjectionStore:
             # Do not retry; the caller must recover an uncertain publication.
             self._rollback()
             raise
+
+
+class _SQLiteTextIdentityProjectionStore(SQLiteProjectionStore):
+    """Internal identity-aware adapter for the exact JSON column."""
+    _text_identity = True
 
 
 class AsyncSQLiteProjectionStore(SQLiteProjectionStore):

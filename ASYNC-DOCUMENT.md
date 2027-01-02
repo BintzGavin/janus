@@ -104,7 +104,7 @@ adapter, performs blocking local SQLite I/O. Equivalent application callback
 contracts share the same provider journal and receipt format; the Python/Node
 cross-runtime repair fixture verifies this without a JSON business-state row.
 
-## Existing JSON columns with composite application keys (Node SQLite)
+## Existing JSON columns with composite application keys (Node and Python SQLite)
 
 Use `sqliteJSONColumnStore` when an existing application stores its state in a JSON TEXT column selected by one or more typed business keys. Create the ordinary dedicated `janus_projection_journal` table once as part of your own migration, exactly as above. The adapter does not create tables or insert application rows.
 
@@ -125,6 +125,35 @@ The existing row's JSON object contains a nonnegative safe-integer revision and 
 Reads pin the complete current logical JSON and its exact raw text in one transaction. Even a whitespace-only competing edit makes the earlier CAS stale. Metadata-only enrollment and review preserve the business bytes; a successful business edit writes the requested JSON value and increments revision exactly once. The changed JSON's formatting may change; reversal restores eligible logical state, not original formatting bytes. The same SQLite transaction publishes the selected JSON and the separate owner/journal. Existing exact CAS, rollback and original-key recovery apply. No external effects, automatic retry, database permission gate or distributed transaction is supplied.
 
 Run `node qa/sqlite-json-column.mjs` with Node 24 for native composite-key application and rollback/recovery controls.
+
+### Reopen the same JSON column from Python
+
+The Python adapter uses the same dedicated journal, mapping fingerprint, exact raw-text CAS, and typed INTEGER/TEXT business keys as the Node adapter. It opens an existing owner and saved Node review; it does not run JavaScript policies, choose an alternative, or enroll a replacement owner.
+
+```python
+import sqlite3
+from contextlib import closing
+from swirlcreative_janus_source.janus_sqlite_json_column import AsyncSQLiteJSONColumnStore
+from swirlcreative_janus_source.compose_async_document_client import async_compose_document_client
+
+async def inspect_saved_review(path, original_owner, review_id):
+    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+        storage = AsyncSQLiteJSONColumnStore(
+            db, resource="tenant-west/project-7", table="project_config",
+            keys={"tenant_id": "west", "project_id": 7}, column="config_json",
+        )
+        session = await async_compose_document_client(storage, owner=original_owner)
+        try:
+            return await session.evidence(review_id)
+        finally:
+            session.close()
+```
+
+When authorized, the existing client supports `approve(review_id, index, request_key)`, `recover(review_id, action, request_key)`, and `undo(review_id, request_key, parent_key)`. For synchronous applications use `SQLiteJSONColumnStore` with `ComposeDocumentClient(storage, owner=original_owner)`. The awaitable adapter still performs blocking `sqlite3` I/O on the caller-owned connection; it does not move work to a background thread. Use an idle trusted SQLite connection, preserve the original owner and mapping, and keep the existing constraints above.
+
+Both runtimes normalize supported JSON numbers using JavaScript-compatible IEEE double parsing for decimal/exponent spellings, then require a finite safe integer; negative zero and unsupported values are refused. This is not arbitrary-precision decimal storage. The initial raw text is compared exactly, and formatting may change only when business JSON is written.
+
+Run `python -B qa/sqlite-json-column-cross.py` for two existing-schema applications using native Node and Python, both directions of confirmed process-loss recovery, typed key rejection, unrelated-row preservation and reversal.
 
 ## Application storage in another language
 
