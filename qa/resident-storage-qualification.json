@@ -1,0 +1,101 @@
+{
+  "baseline": "af3f1ae127c091c807f9802f50e8c40ee17cb3f9",
+  "scope": "Explicit single resident trusted Node consumer and Python or Node application-owned producer; Linux local process transport, legacy one-shot and HTTP unchanged. No implicit retry/reconnect.",
+  "processesPerWorkflow": {
+    "oneShot": 45,
+    "resident": 1
+  },
+  "actualAlternatingOrder": [
+    {
+      "app": "inventory",
+      "rows": 46,
+      "order": "one-shot first",
+      "wallMs": {
+        "oneShot": 4172.96077,
+        "resident": 345.108126
+      },
+      "twelveReadsMs": {
+        "oneShot": 780.532961,
+        "resident": 67.845958
+      },
+      "consumerCpuMs": {
+        "oneShot": 440.641,
+        "resident": 195.024
+      }
+    },
+    {
+      "app": "work-orders",
+      "rows": 130,
+      "order": "one-shot first",
+      "wallMs": {
+        "oneShot": 3959.379236,
+        "resident": 843.911226
+      },
+      "twelveReadsMs": {
+        "oneShot": 885.959016,
+        "resident": 199.959811
+      },
+      "consumerCpuMs": {
+        "oneShot": 366.051,
+        "resident": 385.751
+      }
+    },
+    {
+      "app": "inventory",
+      "rows": 46,
+      "order": "resident first",
+      "wallMs": {
+        "oneShot": 3839.902051,
+        "resident": 577.337733
+      },
+      "twelveReadsMs": {
+        "oneShot": 1151.644794,
+        "resident": 102.745642
+      },
+      "consumerCpuMs": {
+        "oneShot": 278.333,
+        "resident": 424.12
+      }
+    },
+    {
+      "app": "work-orders",
+      "rows": 130,
+      "order": "resident first",
+      "wallMs": {
+        "oneShot": 4090.406668,
+        "resident": 1041.699277
+      },
+      "twelveReadsMs": {
+        "oneShot": 997.57178,
+        "resident": 219.13267
+      },
+      "consumerCpuMs": {
+        "oneShot": 355.831,
+        "resident": 388.808
+      }
+    }
+  ],
+  "proofHashes": {
+    "inventory": "5bf1d2c236589f1d34ffc5023ef3224928398b7e9b97273d44beb8f38f2f5c38",
+    "work-orders": "a84a7fd0e87c08a2f9167716fda09ea4fd30e99fd7de668234c1959aabe9b136"
+  },
+  "actualRecovery": "Child exited after actual committed SQLite write, transport closed, same owner and original approval recovered in fresh resident process; reversal committed, other scope unchanged.",
+  "independent": "Actual Node split/sequence, duplicate, truncated EOF, wrong shape, busy, deadline and pending close controls passed; original engine/CAS source exact.",
+  "limits": "Two ordinary apps, one Linux host; elapsed not aggregate CPU, no extrapolation to external database, unrelated workloads or Soundline simulation.",
+  "installed": {
+    "npm": "Exact offline package installed; Node consumer used package import; real disk SQLite and owner recovery passed.",
+    "python": "Exact offline wheel installed in dedicated environment; actual Python native producer used package imports.",
+    "types": "Installed strict TypeScript contract passed.",
+    "wallMs": {
+      "inventory": {
+        "oneShot": 4082.559733,
+        "resident": 752.574668
+      },
+      "work-orders": {
+        "oneShot": 4411.763786,
+        "resident": 1094.298882
+      }
+    }
+  },
+  "legacy": "Actual prior executable storage and Fetch native application controls passed."
+}

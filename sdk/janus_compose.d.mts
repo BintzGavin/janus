@@ -392,6 +392,10 @@ export function compareScenarios<
 export function executableDocumentStore<S extends RevisionState = DocumentState, R extends DocumentPair<S> = DocumentPair<S>>(executable:string,args?:readonly string[],options?:{timeoutMs?:number}):AsyncDocumentStorage<S,R>
 
 export function fetchDocumentStore<S extends RevisionState = DocumentState,R extends DocumentPair<S> = DocumentPair<S>>(endpoint:string,options?:{headers?:Readonly<Record<string,string>>;timeoutMs?:number}):AsyncDocumentStorage<S,R>
+/** Explicit persistent storage process; no reconnect/retry; caller closes it. */
+export function residentDocumentStore<S extends RevisionState = DocumentState,R extends DocumentPair<S> = DocumentPair<S>>(executable:string,args?:readonly string[],options?:{timeoutMs?:number}):AsyncDocumentStorage<S,R>&{close():void}
+/** Sequential bounded resident storage producer; caller owns streams and CAS. */
+export function serveResidentStorage<S extends RevisionState = DocumentState,R extends DocumentPair<S> = DocumentPair<S>>(storage:AsyncDocumentStorage<S,R>,options?:{stdin?:AsyncIterable<Uint8Array>;stdout?:StorageByteOutput}):Promise<void>
 
 /** Complete bounded storage request; a rejection never means definite CAS false.
  * The application owns authentication, identity and the state+journal transaction. */

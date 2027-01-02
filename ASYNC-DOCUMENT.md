@@ -1088,3 +1088,54 @@ Run `node qa/compose-read-borrow-benchmark.mjs` and compare the explicit
 `qa/compose-read-borrow-controls.mjs`; measured summaries are in
 `qa/compose-read-borrow-qualification.json`. Keep the option unset or 0
 if the application's own timings do not improve.
+
+## Keep a local storage owner resident
+
+When an application-owned executable serves many sequential storage operations,
+you can keep one process alive rather than launching it again for each read
+or commit. This is a separate opt-in transport with the same document
+storage, compare, commit, journal and receipt semantics.
+
+```js
+import { residentDocumentStore, asyncDocumentSession } from '@swirlcreative/janus/compose'
+
+const storage = residentDocumentStore('/absolute/python', ['-B', '/absolute/owner.py'])
+const session = await asyncDocumentSession(storage, { owner: savedOwner })
+try {
+  const current = await session.state()
+  // Run ordinary compare and approve operations.
+} finally {
+  session.close()
+  storage.close()
+}
+```
+
+The Python owner can reuse its own already-open storage connection:
+
+```python
+from swirlcreative_janus_source.janus_resident_storage import serve_resident_storage
+
+serve_resident_storage(read=app.read, commit=app.commit)
+```
+
+A Node owner uses `await serveResidentStorage(app)` from the Compose package.
+The application still owns the actual store, atomic compare-and-swap and
+durable receipt journal. This trusted local process transport accepts exactly
+one outstanding request. Each bounded NDJSON frame is prefixed with a
+canonical request sequence number and a TAB; the reply must echo the sequence.
+Keep stdout for protocol frames. The default deadline is five seconds per
+request (configurable from 1 to 60,000 ms). The consumer owns the process and
+closes it explicitly.
+
+Malformed, unsolicited, mismatched, timed-out or incomplete responses close
+the connection permanently. No request is implicitly replayed or reconnected.
+If a commit's outcome is uncertain, open a new explicitly configured owner
+and use the normal recovery operation with the original approval identity,
+rather than submitting the mutation again. This is not a distributed
+transaction or a way to isolate untrusted executables.
+
+The original one-shot executable and HTTP transports remain available.
+This is particularly useful for repeated local reads, comparisons and
+commits against an application with an expensive process/database startup.
+See [native file-backed controls](qa/resident-storage.mjs) for the same
+inventory and work-order workflows under both transports.

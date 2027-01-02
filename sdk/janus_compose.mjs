@@ -106,6 +106,7 @@ export {sqliteJSONColumnStore} from './janus_sqlite_json_column.mjs'
 export {sqliteJSONDocumentProjectionStore} from './janus_sqlite_json_documents.mjs'
 
 export {executableDocumentStore} from './janus_executable_store.mjs'
+export {residentDocumentStore,serveResidentStorage} from './janus_resident_storage.mjs'
 
 export {fetchDocumentStore} from './janus_fetch_store.mjs'
 // Application-side producer for the existing strict NDJSON storage wire.
