@@ -335,9 +335,9 @@ before the provider call. This deliberately provides no automatic retry or
 fallback. An explicit reversal uses Python `journal.record_undo(adopt_intent_id)` or Node `journal.recordUndo(adoptIntentId)`
 and a separate dispatch with a new key and the exact original receipt parent.
 
-The first supported scope is registered local Node-owned JSON and Python-owned
-SQLite projects, not service sockets, arbitrary Compose/custom providers or
-external database drivers. The journal is not a scheduler, distributed
+The registered-project methods support local Node-owned JSON and Python-owned
+SQLite projects, not service sockets or arbitrary remote endpoints. The separate
+Compose methods below borrow an existing application-owned session. The journal is not a scheduler, distributed
 transaction or tamper-proof record. The caller supplies trusted storage and
 descriptor; provider transport remains responsible for its own operation.
 
@@ -350,6 +350,63 @@ against real JSON and SQLite owners, including a Node worker exiting after
 provider commit but before local confirmation and competing Python/Node
 workers. `python3 -BS qa/decision-intents-npm.py` repeats this with the local
 npm package installed offline.
+
+### Durable handoff for application-owned Compose sessions
+
+Use the same durable, caller-owned SQLite intent table if a UI stages a
+Compose decision and a separate worker owns the actual application storage.
+This extends the handoff beyond registered-project targets to a trusted
+existing asynchronous Compose session backed by your cooperating storage
+adapter. No journal migration or new service is required.
+
+```js
+const review = await session.inspect(reviewId)
+// Present this inspected evidence to the operator. After explicit approval,
+// store the selected index and its exact archived evidence pin:
+const intent = journal.recordComposeAdoption('dispatch-west', review, chosenIndex)
+// In another process, open the same application resource and original owner.
+// The application resolves the resource ID, not Janus:
+const confirmed = await journal.dispatchCompose(intent.id, 'dispatch-west', reopenedSession)
+```
+
+Python uses `record_compose_adoption(resource, inspection, index, key=...)`
+and `await dispatch_compose(intent_id, resource, session)` with an existing
+`async_compose_document_client`. Its inspection and original owner can come
+from a Node-created Compose review. The record methods never call the provider.
+The durable tagged Compose target stores the opaque application resource ID,
+original owner, exact evidence pin, review ID, index and unique key. Keep
+the resource ID stable and map it to the same trusted storage in the
+application; it is not a URL, pathname, authentication credential or automatic
+resolver. The journal does not create, open, close or authenticate the borrowed
+session. Use one outstanding operation per session.
+
+Recording validates the inspected evidence and selected eligible branch.
+Dispatch requires the original resource and owner, atomically claims the
+record once, then re-inspects the exact recorded evidence pin, derived canonical input alternatives, displayed
+metrics, quotes and ranking before issuing an explicit approval. Confirmation
+correlates the original key, selected state/input/quote and independently
+recovered receipt with the acknowledgment. A changed review or a lost
+acknowledgment leaves the claim uncertain; never redispatch. Use
+`await journal.reconcileCompose(id, resource, reopenedSession)` or
+`await journal.reconcile_compose(id, resource, reopened_session)` to resolve
+the original key only. A missing receipt stays uncertain. Use the ordinary
+`get`/`list` to access locally recorded historical receipts when the provider
+is offline, and `recordUndo`/`record_undo` to explicitly stage a fresh
+reversal of a confirmed adoption. Dispatch the reversal with the same
+Compose-specific method and original resource. Registered-project and
+Compose-specific dispatch methods reject the other target kind before a
+claim. In TypeScript, narrow the returned intent target by its `schema` if
+reading a mixed journal.
+
+The application still owns authentication, storage selection, deadlines and
+authorization. This is no scheduler, distributed transaction, automatic
+retry, or defense against a malicious application/storage owner. The
+existing trusted Compose implementation remains responsible for exact
+state and metadata CAS. Qualification is real local Node/Python normalized
+SQLite application storage and the original durable intent table, not every
+possible external adapter. Run `python3 -BS qa/compose-intents.py` or
+`TSC=/absolute/path/to/tsc python3 -BS qa/compose-intents-package.py` for the
+installed package and TypeScript proof.
 
 ## Awaitable application-owned Python storage
 

@@ -50,6 +50,7 @@ export async function asyncDocumentSession(storage,{owner,create=false,backend='
     owner:c.owner,
     state:()=>exclusive(()=>c.state()),
     history:()=>exclusive(()=>c.history()),
+    inspect:id=>exclusive(()=>inspect(id)),
     update:edit=>exclusive(()=>c.update(edit)),
     close(){need(!busy,'session busy');if(!closed){closed=true;c.close()}},
     recover:(id,action,key)=>exclusive(()=>recover(id,action,key)),

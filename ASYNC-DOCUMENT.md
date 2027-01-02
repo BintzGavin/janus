@@ -41,6 +41,12 @@ Approval and reversal return the exact receipt produced by the committed transac
 
 During enrollment, an uncertain error includes the attempted `error.owner`. This is an identity for checking the original resource, not evidence that enrollment committed. Preserve that identity, inspect the trusted application journal, and reopen if enrollment is confirmed; do not blindly repeat creation.
 
+For independently invoked review UI and worker processes, see the
+[durable Compose intent handoff](CLIENTS.md#durable-handoff-for-application-owned-compose-sessions).
+Use `await session.inspect(reviewId)` to obtain the owner-bound saved
+evidence for display and explicit intent recording. The journal borrows a
+separately opened, caller-bound session and never automatically redispatches.
+
 ## Verified example and limits
 
 `node qa/compose-async-worker.mjs` uses an actual worker-thread SQLite connection with normalized repair-job and tenant tables, plus an application-owned decision journal. The worker commits the exact projected job schedule and its journal in one SQL transaction. A separate database connection races with decisions, including an edit that omits the revision increment. The native test checks the independent scheduling outcomes, matching memory evidence, stale-state refusal, exact receipts and recovery when the worker exits after SQL COMMIT, reversal, uncertain enrollment, and unchanged other-tenant rows.

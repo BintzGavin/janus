@@ -227,6 +227,26 @@ export interface ComposeSession<
   recover(id: string, action: 'undo', key: string): UndoReceipt<S>
   recover(id: string, action: 'adopt' | 'undo', key: string): Receipt<S, K>
 }
+/** Saved owner-bound Compose inspection for explicit application handoffs. */
+export interface ComposeInspection<S extends RevisionState = DocumentState,K extends string = string,W extends WritableField<S> = WritableField<S>> {
+  owner:string
+  id:string
+  pin:string
+  status:ReviewStatus
+  revision:number
+  metric:K
+  order:Order
+  winner:number|null
+  index:number|null
+  receipt:string|null
+  inputs:Array<{pin:string;index:number;bundle?:Evidence<S,K,W>}>
+  quotes:Quote<K>[]
+  before:S
+  bundle:Evidence<S,K,W>
+  adopt:AdoptReceipt<S,K>|null
+  undo:UndoReceipt<S>|null
+  requests?:Partial<Record<'adopt'|'undo',string>>
+}
 /** Only owner and close are synchronous. One outstanding operation per handle.
  * Uncertain commit errors require original-owner reconciliation before writes. */
 export interface AsyncComposeSession<
@@ -240,6 +260,7 @@ export interface AsyncComposeSession<
   close(): void
   /** Storage may be asynchronous; the application edit remains synchronous. */
   update(edit: (draft: S) => void): Promise<S>
+  inspect(id: string): Promise<ComposeInspection<S,K,W>>
   evidence(id: string): Promise<Evidence<S, K, W>>
   frontier(id: string, objectives: Partial<Record<K, Order>>): Promise<Frontier<K>>
   approve(id: string, index: number, key: string): Promise<AdoptReceipt<S, K>>

@@ -7,10 +7,12 @@ if __package__:
     from .janus import client
     from .janus_codec import _raw,_num,_check as require
     from .janus_stream import unique
+    from .compose_document_client import digest, quote_bundle
 else:
     from janus import client
     from janus_codec import _raw,_num,_check as require
     from janus_stream import unique
+    from compose_document_client import digest, quote_bundle
 
 _TABLE='janus_client_intents'
 _CREATE='''CREATE TABLE janus_client_intents(
@@ -50,6 +52,41 @@ def _target(target):
         and type(target['project'])is str and os.path.isabs(target['project']) and '\0' not in target['project'],
         'expected pinned registered-project target')
     return json.loads(_text(target))
+
+_COMPOSE='janus.compose-intent/1'
+_REGISTERED='janus.target/1'
+
+def _resource(resource):
+    require(type(resource)is str and 1<=len(resource)<=256 and all(32<=ord(c)<=126 for c in resource) and resource.strip()==resource,
+            'expected stable application resource ID')
+    return resource
+
+def _compose_inputs(bundle,pin):
+    return [dict(pin=pin,index=i,**({'bundle':bundle} if i==0 else {})) for i in range(len(bundle['variants']))]
+
+def _compose_evidence(h,owner,review,pin,index=None):
+    require(type(h)is dict and h.get('owner')==owner and h.get('id')==review and h.get('pin')==pin
+            and type(pin)is str and bool(_REVIEW.fullmatch(pin)) and digest(h['bundle'])==pin,
+            'different Compose review evidence')
+    b=h['bundle'];spec=b['spec'];quotes=quote_bundle(b)
+    require(spec.get('schema')=='compose.json/1' and spec.get('order') in ('min','max') and h['metric']==spec['metric'] and h['order']==spec['order'] and digest(h['quotes'])==digest(quotes)
+            and digest(h['before'])==digest(spec['base']) and _num(h['revision']) and h['revision']==spec['base']['revision'],
+            'different Compose review display')
+    require(digest(h['inputs'])==digest(_compose_inputs(b,pin)),'different Compose input alternatives')
+    if h.get('status')=='prepared':
+        require('index' in h and 'receipt' in h and h['index'] is None and h['receipt'] is None and h.get('adopt') is None and h.get('undo') is None and not h.get('requests'),'invalid prepared Compose evidence')
+    allowed=[i for i,q in enumerate(quotes)if q['eligible']]
+    winner=(min if spec['order']=='min'else max)(allowed,key=lambda i:quotes[i][spec['metric']],default=None)
+    require((h['winner'] is None if winner is None else type(h['winner'])is int and h['winner']==winner) and (index is None or type(index)is int and index in allowed),
+            'different Compose winner or ineligible choice')
+    return b
+
+def _compose_target(resource,h,index):
+    require(type(h)is dict and h.get('status')=='prepared' and type(h.get('owner'))is str and h['owner'] and '\0' not in h['owner']
+            and type(h.get('id'))is str and _REVIEW.fullmatch(h['id']),
+            'expected original prepared Compose inspection')
+    _compose_evidence(h,h['owner'],h['id'],h.get('pin'),index)
+    return dict(schema=_COMPOSE,owner=h['owner'],resource=_resource(resource),pin=h['pin'])
 
 class DecisionJournal:
     """Caller owns a dedicated, idle file-backed SQLite journal connection.
@@ -106,14 +143,19 @@ class DecisionJournal:
         """Record a caller's deliberately selected index; never contact provider."""
         require(type(index)is int and 0<=index<256,'invalid selected index')
         return self._record(_target(target),review_id,'adopt',key,index,None,None)
+    def record_compose_adoption(self,resource,review,index,*,key=None):
+        """Stage a displayed, inspected Compose decision; no provider call."""
+        require(type(index)is int and 0<=index<256,'invalid selected index')
+        return self._record(_compose_target(resource,review,index),review['id'],'adopt',key,index,None,None)
     def record_undo(self,adoption_intent_id,*,key=None):
         """Record a separate explicit reversal of this journal's confirmed adoption."""
         a=self.get(adoption_intent_id)
         require(a['phase']=='confirmed' and a['action']=='adopt','undo needs confirmed adoption intent')
         return self._record(a['target'],a['review_id'],'undo',key,None,a['key'],a['receipt']['id'])
-    def _claim(self,ident):
+    def _claim(self,ident,schema=_REGISTERED):
         with self._write():
             a=self._get(ident)
+            require(a['target'].get('schema')==schema,'wrong intent dispatch API')
             require(a['phase']=='staged','intent already claimed; reconcile, never redispatch')
             require(self.db.execute('UPDATE main.janus_client_intents SET phase="uncertain" WHERE id=? AND phase="staged"',(ident,)).rowcount==1,'intent already claimed')
         now=self.get(ident);require(now==dict(a,phase='uncertain'),'intent changed after claim; no dispatch')
@@ -161,7 +203,68 @@ class DecisionJournal:
         local record is returned without probing provider availability.
         """
         a=self.get(ident)
+        require(a['target'].get('schema')==_REGISTERED,'wrong intent reconciliation API')
         if a['phase']=='confirmed':return a
         require(a['phase']=='uncertain','intent not dispatched')
         with client(a['target'],node=node) as c:receipt=self._receipt(a,c)
         return self._confirm(a,receipt)
+
+
+    @staticmethod
+    def _compose_context(a,resource,c):
+        require(a['target'].get('schema')==_COMPOSE and a['target']['resource']==_resource(resource)
+                and a['target']['owner']==a['owner'] and c.owner==a['owner'],
+                'different original Compose resource or owner')
+    def _compose_parent(self,a):
+        self._ready()
+        p=self._decode(self.db.execute('SELECT '+_FIELDS+' FROM main.janus_client_intents WHERE owner=? AND request_key=?',(a['owner'],a['parent_key'])).fetchone())
+        require(p['action']=='adopt' and p['phase']=='confirmed' and p['target']==a['target'] and p['review_id']==a['review_id']
+                and p['receipt']['id']==a['parent_receipt'],'different original confirmed Compose adoption')
+        return p
+    async def _compose_receipt(self,a,c):
+        h=await c.inspect(a['review_id'])
+        b=_compose_evidence(h,a['owner'],a['review_id'],a['target']['pin'],a['index'])
+        r=await c.recover(a['review_id'],a['action'],a['key'])
+        require(type(r)is dict and {'id','key','base','state','input','quote','parent'}<=r.keys() and _num(r['base']) and h.get('requests',{}).get(a['action'])==a['key'] and _text(h.get(a['action']))==_text(r)
+                and type(r.get('id'))is str and re.fullmatch('[0-9a-f]{32}',r['id'])
+                and r.get('key')==('ha' if a['action']=='adopt' else 'hu')+a['review_id'][:30],
+                'unconfirmed Compose receipt')
+        base=b['spec']['base'];rev=base['revision']
+        if a['action']=='adopt':
+            i=a['index']
+            expected={**base,b['spec']['write']:b['variants'][i]['draft'],'revision':rev+1}
+            require(h['status'] in ('adopted','reversed') and _num(h['index']) and h['index']==i and r['base']==rev and r.get('parent') is None
+                    and digest(r['state'])==digest(expected) and digest(r['input'])==digest(_compose_inputs(b,a['target']['pin'])[i])
+                    and digest(r['quote'])==digest(h['quotes'][i]),'different selected Compose adoption')
+        else:
+            parent=self._compose_parent(a)
+            require(h['status']=='reversed' and _num(h['index']) and h['index']==parent['index'] and _text(h['adopt'])==_text(parent['receipt']) and h.get('requests',{}).get('adopt')==a['parent_key']
+                    and h['adopt']['id']==a['parent_receipt'] and r['parent']==a['parent_receipt']
+                    and r['base']==rev+1 and r['input'] is None and r['quote'] is None
+                    and digest(r['state'])==digest({**base,'revision':rev+2}),'different Compose reversal parent or state')
+        return r
+    async def dispatch_compose(self,ident,resource,session):
+        """Borrow an existing caller-bound Compose session; claim just once."""
+        before=self.get(ident);self._compose_context(before,resource,session)
+        a=self._claim(ident,_COMPOSE);self._compose_context(a,resource,session)
+        h=await session.inspect(a['review_id'])
+        _compose_evidence(h,a['owner'],a['review_id'],a['target']['pin'],a['index'])
+        if a['action']=='adopt':
+            require(h['status']=='prepared','Compose review is no longer prepared')
+            ack=await session.approve(a['review_id'],a['index'],a['key'])
+        else:
+            parent=self._compose_parent(a)
+            require(h['status']=='adopted' and _num(h['index']) and h['index']==parent['index'] and _text(h['adopt'])==_text(parent['receipt']) and h.get('requests',{}).get('adopt')==a['parent_key']
+                    and h['adopt']['id']==a['parent_receipt'],'different original Compose adoption')
+            original=await session.recover(a['review_id'],'adopt',a['parent_key'])
+            require(_text(original)==_text(h['adopt']),'different original Compose adoption')
+            ack=await session.undo(a['review_id'],a['key'],a['parent_key'])
+        receipt=await self._compose_receipt(a,session)
+        require(_text(ack)==_text(receipt),'unconfirmed Compose acknowledgement')
+        return self._confirm(a,receipt)
+    async def reconcile_compose(self,ident,resource,session):
+        """Resolve original key only; never redispatch, never close borrowed session."""
+        a=self.get(ident);self._compose_context(a,resource,session)
+        if a['phase']=='confirmed':return a
+        require(a['phase']=='uncertain','intent not dispatched')
+        return self._confirm(a,await self._compose_receipt(a,session))
