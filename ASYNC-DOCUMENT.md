@@ -934,3 +934,38 @@ multi-file approval, child exit after committed CAS, original-key
 recovery and exact reversal. Original working checkout and index remain
 byte-identical. The offline installed source and strict TypeScript proof
 is `python3 -BS qa/git-tree-package.py /absolute/path/to/tsc`.
+
+## Serve a storage adapter from a Fetch route
+
+Use the Fetch route adapter with an application that already owns its
+storage and authorization. It implements the existing Janus storage
+frame, so Node, browser and Python clients can use the same endpoint.
+No separate Janus server or database is required.
+
+```js
+import { fetchStorageHandler } from '@swirlcreative/janus/fetch-storage'
+
+export async function POST(request) {
+  return fetchStorageHandler(request, {
+    authorize: async ({ headers, url, signal }) => {
+      // Application-owned check: identify the user and select their store.
+      return selectAuthorizedStore({ headers, url, signal })
+    }
+  })
+}
+```
+
+`selectAuthorizedStore` is your own application function. It must return
+the authorized storage object with `read` and `cas` operations, or
+`null` to deny the request. Do not choose a storage owner from an
+untrusted URL without verifying the caller's rights. The route returns
+uncacheable responses and limits the request to 8 MiB. The default
+five-second input deadline covers authorization and reading the frame,
+not the application's transaction. An interrupted or failed reply does
+not establish that a CAS failed; recover with the original decision key
+before issuing another write.
+
+The adapter uses ordinary WHATWG Request and Response objects. It does
+not listen on a port, supply an authentication system, or change the
+existing storage wire format. The separate package entry point requires
+Fetch types; existing Compose imports do not acquire that dependency.

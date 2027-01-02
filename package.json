@@ -24,6 +24,10 @@
       "types": "./sdk/janus_browser_storage.d.mts",
       "import": "./sdk/janus_browser_storage.mjs"
     },
+    "./fetch-storage": {
+      "types": "./sdk/janus_fetch_handler.d.mts",
+      "import": "./sdk/janus_fetch_handler.mjs"
+    },
     "./intents": {
       "types": "./sdk/janus_intents.d.mts",
       "import": "./sdk/janus_intents.mjs"
