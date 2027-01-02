@@ -11,3 +11,11 @@ void s;void stock;void cap
 state.inventory[0].missing
 // @ts-expect-error unknown collection
 state.other
+
+const owned=sqliteTableProjectionStore(db,{resource:'dispatch',revision:{table:'depots',keyColumn:'id',key:'west',column:'rev'},collections:{jobs:{table:'jobs',scopeColumn:'depot',scopeValue:'west',keyColumn:'id',fields:['id','assigned'],writable:['assigned'],membership:'owned'}}})
+const assigned:string|number|null=(await owned.read()).state.jobs[0].assigned
+void assigned
+// @ts-expect-error arbitrary membership policy is not supported
+sqliteTableProjectionStore(db,{resource:'dispatch',revision:{table:'depots',keyColumn:'id',key:'west',column:'rev'},collections:{jobs:{table:'jobs',scopeColumn:'depot',scopeValue:'west',keyColumn:'id',fields:['id'],writable:[],membership:'anything'}}})
+// @ts-expect-error view membership is never owned
+sqliteTableProjectionStore(db,{resource:'dispatch',revision:{table:'depots',keyColumn:'id',key:'west',column:'rev'},collections:{jobs:{view:'jobs_view',scopeColumn:'depot',scopeValue:'west',keyColumn:'id',fields:['id'],writable:[],membership:'owned'}}})

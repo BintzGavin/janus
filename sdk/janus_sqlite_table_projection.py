@@ -1,4 +1,4 @@
-"""Declarative fixed-membership SQLite mapping with Node-compatible binding."""
+"""Declarative SQLite mapping with opt-in fully owned scoped membership."""
 import hashlib
 import json
 import re
@@ -55,7 +55,7 @@ def _same(a, b):
 
 
 class SQLiteTableProjectionStore(SQLiteProjectionStore):
-    """Fixed membership in trusted ordinary main-schema tables, exact metadata CAS.
+    """Trusted ordinary main-schema tables with fixed or explicitly owned membership.
 
     Mapping keys intentionally match the Node options and fingerprint schema.
     The application owns the connection, schema, resource scope and durability.
@@ -94,6 +94,21 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             check(len(rows) == 1 and _text(rows[0][0]), 'invalid main view definition')
             return hashlib.sha256(rows[0][0].encode('utf-8')).hexdigest()
 
+        def owned_definition(table, scope, key, cols):
+            check(query("PRAGMA foreign_keys") == [(1,)], "owned membership requires foreign_keys ON")
+            row = query("SELECT sql FROM main.sqlite_schema WHERE type='table' AND name COLLATE BINARY=? LIMIT 2", (table,))
+            flags = query("SELECT wr,strict FROM pragma_table_list WHERE schema='main' AND name COLLATE BINARY=?", (table,))
+            info = query('PRAGMA main.table_xinfo(' + _quote(table) + ')')
+            check(len(row) == 1 and _text(row[0][0]) and flags == [(1, 1)]
+                  and {r[1] for r in info} == {scope, *cols}
+                  and all(r[6] == 0 and r[2].upper() in ('INTEGER', 'TEXT') for r in info)
+                  and {r[1] for r in info if r[5]} == {scope, key},
+                  'owned membership requires complete STRICT WITHOUT ROWID scope/key table')
+            for schema in ('main', 'temp'):
+                check(not query("SELECT 1 FROM " + schema + ".sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE=?", (table,)),
+                      'owned membership table must have no triggers')
+            return hashlib.sha256(row[0][0].encode('utf-8')).hexdigest()
+
         def verify_fields(table, cols, kind='table'):
             check(_name(table) and not table.lower().startswith('sqlite_')
                   and table.lower() != 'janus_projection_journal'
@@ -112,7 +127,8 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
         mappings = []
         for field, c in collections.items():
             view = _exact(c, ('view', 'scopeColumn', 'scopeValue', 'keyColumn', 'fields', 'writable'))
-            check((view or _exact(c, ('table', 'scopeColumn', 'scopeValue', 'keyColumn', 'fields', 'writable')))
+            owned = _exact(c, ('table', 'scopeColumn', 'scopeValue', 'keyColumn', 'fields', 'writable', 'membership'))
+            check((view or owned and c['membership'] == 'owned' or _exact(c, ('table', 'scopeColumn', 'scopeValue', 'keyColumn', 'fields', 'writable')))
                   and all(_name(c[k]) for k in ('view' if view else 'table', 'scopeColumn', 'keyColumn'))
                   and _key(c['scopeValue']) and type(c['fields']) is list
                   and 1 <= len(c['fields']) <= MAX_FIELDS
@@ -127,6 +143,8 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             verify_fields(source, [m['scopeColumn'], *m['fields']], 'view' if view else 'table')
             if view:
                 m['viewDefinition'] = view_definition(source)
+            if owned:
+                m['ownedDefinition'] = owned_definition(source, m['scopeColumn'], m['keyColumn'], m['fields'])
             table = 'main.' + _quote(source)
             where = ' WHERE ' + _quote(m['scopeColumn']) + ' COLLATE BINARY = ?'
             m['read'] = ('SELECT ' + ','.join(map(_quote, m['fields'])) + ',' + _quote(m['scopeColumn'])
@@ -134,6 +152,10 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
                          + ' COLLATE BINARY LIMIT ' + str(MAX_ROWS + 1))
             m['write'] = ('UPDATE OR ABORT ' + table + ' SET ' + ','.join(_quote(f) + '=?' for f in m['writable'])
                           + where + ' AND ' + _quote(m['keyColumn']) + ' COLLATE BINARY = ?') if m['writable'] else None
+            if owned:
+                columns = [m['scopeColumn'], *m['fields']]
+                m['insert'] = ('INSERT OR ABORT INTO ' + table + '(' + ','.join(map(_quote, columns)) + ') VALUES (' + ','.join('?' for _ in columns) + ')')
+                m['delete'] = 'DELETE FROM ' + table + where + ' AND ' + _quote(m['keyColumn']) + ' COLLATE BINARY = ?'
             mappings.append(m)
 
         def read_state(_db):
@@ -144,6 +166,9 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             for m in mappings:
                 if 'view' in m:
                     check(view_definition(m['view']) == m['viewDefinition'], 'projection view definition changed')
+                if 'ownedDefinition' in m:
+                    check(owned_definition(m['table'], m['scopeColumn'], m['keyColumn'], m['fields']) == m['ownedDefinition'],
+                          'owned membership table definition changed')
                 rows = query(m['read'], (m['scopeValue'],))
                 count += len(rows)
                 check(count <= MAX_ROWS, 'projection row limit exceeded')
@@ -166,6 +191,29 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
             pending = []
             for m in mappings:
                 a, b = prior[m['field']], next[m['field']]
+                if 'ownedDefinition' in m:
+                    check(type(b) is list and len(b) <= MAX_ROWS, 'invalid owned membership list')
+                    olds = {raw(row[m['keyColumn']]): row for row in a}
+                    news = {}
+                    for row in b:
+                        check(_exact(row, m['fields']) and all(_scalar(v) for v in row.values()) and _key(row[m['keyColumn']]),
+                              'invalid owned membership row')
+                        k = raw(row[m['keyColumn']])
+                        check(k not in news, 'duplicate collection key')
+                        news[k] = row
+                    for k, old in olds.items():
+                        if k not in news:
+                            pending.append((m['delete'], (m['scopeValue'], old[m['keyColumn']])))
+                        else:
+                            row = news[k]
+                            check(all(f in m['writable'] or _same(row[f], old[f]) for f in m['fields']),
+                                  'collection key or read-only field changed')
+                            if any(not _same(row[f], old[f]) for f in m['writable']):
+                                pending.append((m['write'], [*(row[f] for f in m['writable']), m['scopeValue'], row[m['keyColumn']]]))
+                    for k, row in news.items():
+                        if k not in olds:
+                            pending.append((m['insert'], [m['scopeValue'], *(row[f] for f in m['fields'])]))
+                    continue
                 check(type(b) is list and len(a) == len(b), 'collection membership changed')
                 for old, row in zip(a, b):
                     check(_exact(row, m['fields']) and all(_scalar(v) for v in row.values())
@@ -173,16 +221,17 @@ class SQLiteTableProjectionStore(SQLiteProjectionStore):
                           and all(f in m['writable'] or _same(row[f], old[f]) for f in m['fields']),
                           'collection key or read-only field changed')
                     if any(not _same(row[f], old[f]) for f in m['writable']):
-                        pending.append((m, row))
+                        pending.append((m['write'], [*(row[f] for f in m['writable']), m['scopeValue'], row[m['keyColumn']]]))
             before = db.total_changes
-            for m, row in pending:
-                update(m['write'], [*(row[f] for f in m['writable']), m['scopeValue'], row[m['keyColumn']]])
+            for sql, args in pending:
+                update(sql, args)
             update(rev_write, (next['revision'], rv['key']))
             check(db.total_changes - before == len(pending) + 1, 'unexpected projection side-effect rows')
 
         descriptor = dict(resource=resource, revision=rv, collections=[
             {**{k: m[k] for k in ('field', 'scopeColumn', 'scopeValue', 'keyColumn')},
              **({'view': m['view'], 'viewDefinition': m['viewDefinition']} if 'view' in m else {'table': m['table']}),
+             **({'membership': 'owned', 'ownedDefinition': m['ownedDefinition']} if 'ownedDefinition' in m else {}),
              'fields': sorted(m['fields']), 'writable': sorted(m['writable'])}
             for m in mappings])
         self._fingerprint = hashlib.sha256(raw(descriptor)).hexdigest()

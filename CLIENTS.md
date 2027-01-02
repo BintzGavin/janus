@@ -547,6 +547,68 @@ collection order remains part of that identity. Keep the returned opaque
 snapshot fields unchanged. An unbound or differently bound journal cannot be
 silently enrolled or reopened with this helper.
 
+#### Opt-in owned row membership
+
+For a resource that really owns every row in a scoped collection, both Node
+and Python accept the additional collection option `membership: "owned"`.
+This is not a migration of existing fixed-membership journals: keep their
+declarations unchanged, or explicitly enroll a fresh resource.
+
+For example, the application owns all fields of these dispatch assignments:
+
+```sql
+CREATE TABLE jobs(
+  depot TEXT, id INTEGER, minutes INTEGER NOT NULL CHECK(minutes > 0),
+  label TEXT NOT NULL, assigned TEXT,
+  PRIMARY KEY(depot,id)
+) STRICT, WITHOUT ROWID;
+```
+
+With the usual revision-row mapping, the owned collection declaration in
+JavaScript (same keys in Python) is:
+
+```js
+jobs: {
+  table: 'jobs', scopeColumn: 'depot', scopeValue: 'west', keyColumn: 'id',
+  fields: ['id', 'minutes', 'label', 'assigned'],
+  writable: ['assigned'], membership: 'owned'
+}
+```
+
+A trusted policy can return a complete replacement array: remove a cancelled
+job, retain and assign an existing job, and append a fully specified new job.
+Return rows in ascending SQLite binary key order. Surviving rows require
+unchanged key and read-only fields; inserts supply every declared field,
+including the initial values of otherwise read-only fields; scope is supplied
+only by the mapping. A key absent from the replacement is a deletion; a new
+key is an insertion, not a key update. Policies control whether such actions
+are allowed as part of their existing business rules. Explicitly adopt a
+review; undo can reconstruct the exact original fully owned rows if the
+owner still matches the saved adoption and the database accepts the reversal.
+
+The initial supported shape is deliberately narrow: ordinary main-schema
+`STRICT, WITHOUT ROWID` tables, exactly the two scope/key primary-key columns,
+and all persisted columns included in the mapping (scope plus declared
+fields). All columns must be declared INTEGER or TEXT; generated/hidden
+columns, omitted fields, views and ordinary rowid tables are refused. Keep
+`PRAGMA foreign_keys=ON` on the idle application connection. Main/temp
+triggers targeting an owned table are refused, including triggers added
+after enrollment. A table definition hash is part of the opt-in mapping
+identity and checked on each transaction. The mapper rejects duplicate
+keys, invalid scalars, changed read-only surviving fields and unexpected
+write counts; constraint or cascade failures and postwrite mismatches roll
+back the entire local SQLite transaction including the journal. Scope
+bindings and unrelated tenants remain unchanged. No promise of arbitrary
+multi-table constraint ordering, external side effects, cross-database
+atomicity or universal rowid/DDL migrations is made.
+
+Run `python3 -BS qa/sqlite-owned-membership.py` for the actual dispatch
+application with Node/Python cross-runtime adoption, explicit nonwinner,
+same-key recovery after both committed processes exit without acknowledgement,
+reversal and native failure controls. Run
+`python3 -BS qa/sqlite-owned-membership-package.py` for the same qualification
+using isolated offline-installed Node and Python packages.
+
 Use TEXT, NULL and actual SQLite INTEGER values in the portable safe-integer
 range, excluding Python bool, REAL and BLOB values. Key/scope values are safe
 integers or nonempty NUL-free text. The Python helper rejects REAL storage

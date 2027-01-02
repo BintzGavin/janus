@@ -328,6 +328,8 @@ export type SQLiteTableScalar = string | number | null
 export interface SQLiteTableProjectionCollection {
   table:string
   view?:never
+  /** Fully owned scoped STRICT WITHOUT ROWID rows, including explicit creation/deletion. */
+  membership?:'owned'
   scopeColumn:string
   scopeValue:string|number
   keyColumn:string
@@ -337,6 +339,7 @@ export interface SQLiteTableProjectionCollection {
 export interface SQLiteViewProjectionCollection {
   view:string
   table?:never
+  membership?:never
   scopeColumn:string
   scopeValue:string|number
   keyColumn:string

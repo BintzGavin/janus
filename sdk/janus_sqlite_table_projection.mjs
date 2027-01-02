@@ -1,4 +1,4 @@
-// Declarative fixed-membership normalized SQLite projection.
+// Declarative normalized SQLite projection; opt-in fully owned scoped membership.
 // Applications own schema, resource scope, and complete behavior-relevant fields.
 import {createHash} from 'node:crypto'
 import {sqliteProjectionStore} from './janus_sqlite_projection.mjs'
@@ -26,6 +26,18 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
   check(rows.length===1&&typeof rows[0].sql==='string'&&rows[0].sql.isWellFormed(),'invalid main view definition')
   return createHash('sha256').update(rows[0].sql).digest('hex')
  }
+ function ownedDefinition(table,scope,key,cols){
+  check(one(db.prepare("PRAGMA foreign_keys").get().foreign_keys),"owned membership requires foreign_keys ON")
+  const row=db.prepare("SELECT sql FROM main.sqlite_schema WHERE type='table' AND name COLLATE BINARY=? LIMIT 2").all(table)
+  const flags=db.prepare("SELECT wr,strict FROM pragma_table_list WHERE schema='main' AND name COLLATE BINARY=?").all(table)
+  const info=db.prepare('PRAGMA main.table_xinfo('+quote(table)+')').all()
+  const names=new Set([scope,...cols]),pk=info.filter(r=>r.pk!==0&&r.pk!==0n)
+  check(row.length===1&&typeof row[0].sql==='string'&&row[0].sql.isWellFormed()&&flags.length===1&&one(flags[0].wr)&&one(flags[0].strict)&&
+   info.length===names.size&&info.every(r=>names.has(r.name)&&(r.hidden===0||r.hidden===0n)&&['INTEGER','TEXT'].includes(r.type.toUpperCase()))&&
+   pk.length===2&&pk.some(r=>r.name===scope)&&pk.some(r=>r.name===key),'owned membership requires complete STRICT WITHOUT ROWID scope/key table')
+  for(const schema of ['main','temp'])check(db.prepare("SELECT 1 FROM "+schema+".sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE=?").all(table).length===0,'owned membership table must have no triggers')
+  return createHash('sha256').update(row[0].sql).digest('hex')
+ }
  function fields(table,cols,kind='table'){
   check(name(table)&&!/^sqlite_/i.test(table)&&table.toLowerCase()!=='janus_projection_journal'&&tables.get(table)===kind&&!used.has(table.toLowerCase()),kind==='view'?'expected distinct main view':'expected distinct ordinary main tables')
   used.add(table.toLowerCase())
@@ -38,15 +50,22 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
  const revWrite=db.prepare('UPDATE OR ABORT main.'+quote(rv.table)+' SET '+quote(rv.column)+'=? WHERE '+quote(rv.keyColumn)+' COLLATE BINARY = ?')
  const mappings=entries.map(([field,c])=>{
   const view=exact(c,['view','scopeColumn','scopeValue','keyColumn','fields','writable'])
-  check((view||exact(c,['table','scopeColumn','scopeValue','keyColumn','fields','writable']))&&name(view?c.view:c.table)&&name(c.scopeColumn)&&name(c.keyColumn)&&key(c.scopeValue)&&Array.isArray(c.fields)&&c.fields.length>=1&&c.fields.length<=MAX_FIELDS&&c.fields.includes(c.keyColumn)&&Array.isArray(c.writable)&&unique(c.writable)&&c.writable.every(f=>f!==c.keyColumn&&c.fields.includes(f)),'invalid scoped collection mapping')
+  const owned=exact(c,['table','scopeColumn','scopeValue','keyColumn','fields','writable','membership'])
+  check((view||owned&&c.membership==='owned'||exact(c,['table','scopeColumn','scopeValue','keyColumn','fields','writable']))&&name(view?c.view:c.table)&&name(c.scopeColumn)&&name(c.keyColumn)&&key(c.scopeValue)&&Array.isArray(c.fields)&&c.fields.length>=1&&c.fields.length<=MAX_FIELDS&&c.fields.includes(c.keyColumn)&&Array.isArray(c.writable)&&unique(c.writable)&&c.writable.every(f=>f!==c.keyColumn&&c.fields.includes(f)),'invalid scoped collection mapping')
   const m={...c,fields:[...c.fields],writable:[...c.writable],field}
   check(!view||m.writable.length===0,'view collections are read-only')
   const source=view?m.view:m.table
   fields(source,[m.scopeColumn,...m.fields],view?'view':'table')
   if(view)m.viewDefinition=viewDefinition(source)
+  if(owned)m.ownedDefinition=ownedDefinition(source,m.scopeColumn,m.keyColumn,m.fields)
   const table='main.'+quote(source),where=quote(m.scopeColumn)+' COLLATE BINARY = ?'
   m.read=db.prepare('SELECT '+m.fields.map(quote).join(',')+','+quote(m.scopeColumn)+' AS "__scope" FROM '+table+' WHERE '+where+' ORDER BY '+quote(m.keyColumn)+' COLLATE BINARY LIMIT '+(MAX_ROWS+1))
   m.write=m.writable.length?db.prepare('UPDATE OR ABORT '+table+' SET '+m.writable.map(f=>quote(f)+'=?').join(',')+' WHERE '+where+' AND '+quote(m.keyColumn)+' COLLATE BINARY = ?'):null
+  if(owned){
+   const columns=[m.scopeColumn,...m.fields]
+   m.insert=db.prepare('INSERT OR ABORT INTO '+table+'('+columns.map(quote).join(',')+') VALUES ('+columns.map(()=>'?').join(',')+')')
+   m.delete=db.prepare('DELETE FROM '+table+' WHERE '+where+' AND '+quote(m.keyColumn)+' COLLATE BINARY = ?')
+  }
   return m
  })
  const totals=db.prepare('SELECT CAST(total_changes() AS TEXT) AS n'),changes=()=>BigInt(totals.all()[0].n)
@@ -56,6 +75,7 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
   const state={revision:rev[0].__rev};let count=0
   for(const m of mappings){
    if(m.view!==undefined)check(viewDefinition(m.view)===m.viewDefinition,'projection view definition changed')
+   if(m.ownedDefinition!==undefined)check(ownedDefinition(m.table,m.scopeColumn,m.keyColumn,m.fields)===m.ownedDefinition,'owned membership table definition changed')
    const rows=m.read.all(m.scopeValue),keys=new Set();count+=rows.length
    check(count<=MAX_ROWS,'projection row limit exceeded')
    state[m.field]=rows.map(r=>{
@@ -71,15 +91,33 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
   const pending=[]
   for(const m of mappings){
    const a=prior[m.field],b=next[m.field]
+   if(m.ownedDefinition!==undefined){
+    check(Array.isArray(b)&&b.length<=MAX_ROWS,'invalid owned membership list')
+    const olds=new Map(a.map(row=>[raw(row[m.keyColumn]),row])),news=new Map()
+    for(const row of b){
+     check(exact(row,m.fields)&&m.fields.every(f=>scalar(row[f]))&&key(row[m.keyColumn]),'invalid owned membership row')
+     const k=raw(row[m.keyColumn]);check(!news.has(k),'duplicate collection key');news.set(k,row)
+    }
+    for(const [k,old] of olds){
+     if(!news.has(k))pending.push([m.delete,[m.scopeValue,old[m.keyColumn]]])
+     else{
+      const row=news.get(k)
+      check(m.fields.every(f=>m.writable.includes(f)||row[f]===old[f]),'collection key or read-only field changed')
+      if(m.writable.some(f=>row[f]!==old[f]))pending.push([m.write,[...m.writable.map(f=>row[f]),m.scopeValue,row[m.keyColumn]]])
+     }
+    }
+    for(const [k,row] of news)if(!olds.has(k))pending.push([m.insert,[m.scopeValue,...m.fields.map(f=>row[f])]])
+    continue
+   }
    check(Array.isArray(b)&&b.length===a.length,'collection membership changed')
    for(let i=0;i<a.length;i++){
     const old=a[i],row=b[i]
     check(exact(row,m.fields)&&m.fields.every(f=>scalar(row[f]))&&row[m.keyColumn]===old[m.keyColumn]&&m.fields.every(f=>m.writable.includes(f)||row[f]===old[f]),'collection key or read-only field changed')
-    if(m.writable.some(f=>row[f]!==old[f]))pending.push([m, row])
+    if(m.writable.some(f=>row[f]!==old[f]))pending.push([m.write,[...m.writable.map(f=>row[f]),m.scopeValue,row[m.keyColumn]]])
    }
   }
   const before=changes()
-  for(const [m,row] of pending)check(one(m.write.run(...m.writable.map(f=>row[f]),m.scopeValue,row[m.keyColumn]).changes),'collection write did not affect exactly one row')
+  for(const [stmt,args] of pending)check(one(stmt.run(...args).changes),'collection write did not affect exactly one row')
   check(one(revWrite.run(next.revision,rv.key).changes),'revision write did not affect exactly one row')
   check(changes()-before===BigInt(pending.length+1),'unexpected projection side-effect rows')
  }
@@ -87,7 +125,7 @@ export function sqliteTableProjectionStore(db,{resource,revision,collections}={}
  // Field and SET declaration order is immaterial; collection execution order
  // can affect SQL constraints, so retain it. Typed keys stay typed in raw().
  const binding={schema:'janus.sqlite-table-projection/1',fingerprint:createHash('sha256').update(raw({
-  resource,revision:rv,collections:mappings.map(m=>({field:m.field,...(m.view===undefined?{table:m.table}:{view:m.view,viewDefinition:m.viewDefinition}),scopeColumn:m.scopeColumn,scopeValue:m.scopeValue,keyColumn:m.keyColumn,fields:[...m.fields].sort(),writable:[...m.writable].sort()}))
+  resource,revision:rv,collections:mappings.map(m=>({field:m.field,...(m.view===undefined?{table:m.table}:{view:m.view,viewDefinition:m.viewDefinition}),scopeColumn:m.scopeColumn,scopeValue:m.scopeValue,keyColumn:m.keyColumn,...(m.ownedDefinition===undefined?{}:{membership:'owned',ownedDefinition:m.ownedDefinition}),fields:[...m.fields].sort(),writable:[...m.writable].sort()}))
  })).digest('hex')}
  const store=sqliteProjectionStore(db,{resource,readState,writeState})
  const matches=m=>exact(m,['schema','fingerprint'])&&m.schema===binding.schema&&m.fingerprint===binding.fingerprint
