@@ -397,3 +397,11 @@ export function sqliteTableProjectionStore<const C extends Record<string,SQLiteP
 export function sqliteTableProjectionStore<const C extends Record<string,SQLiteProjectionCollection>>(
   db:SQLiteDocumentConnection,options:{resource:string;revision:{table:string;keyColumn:string;key:string|number;column:string};collections:C;groups?:never}
 ):AsyncDocumentStorage<SQLiteTableProjectionState<C>,DocumentPair<SQLiteTableProjectionState<C>>&{resource:string;journal:string|null;readonly mappingFingerprint:string}>
+
+/** Group existing top-level fields into one logical editable field, retaining
+ * the original flat application document and atomically storing its journal.
+ * Mapping is pinned when the owner is enrolled. */
+export interface DocumentGroupOptions<G extends string,F extends string> {group:G;fields:readonly F[]}
+export type GroupedDocument<S extends RevisionState,G extends string,F extends Exclude<Extract<keyof S,string>,'revision'|'_janus'>> = RevisionState & Omit<S,F> & Record<G,Pick<S,F>>
+export function groupedDocumentStore<S extends RevisionState,R extends DocumentPair<S>,G extends string,F extends Exclude<Extract<keyof S,string>,'revision'|'_janus'>>(storage:DocumentStorage<S,R>,options:DocumentGroupOptions<G,F>):DocumentStorage<GroupedDocument<S,G,F>>
+export function asyncGroupedDocumentStore<S extends RevisionState,R extends DocumentPair<S>,G extends string,F extends Exclude<Extract<keyof S,string>,'revision'|'_janus'>>(storage:AsyncDocumentStorage<S,R>,options:DocumentGroupOptions<G,F>):AsyncDocumentStorage<GroupedDocument<S,G,F>>

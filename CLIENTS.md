@@ -857,3 +857,85 @@ uncertain operations. No dependency or registry is needed.
 The [synthetic repair-slot example](examples/java-resident/README.md) has a
 real registered JSON/SQLite lifecycle proof:
 `python3 -BS qa/java-resident/lifecycle.py`.
+
+### Group an existing document's fields into one logical draft
+
+Use a grouped document adapter when your application already stores several
+related fields at the root of a JSON-compatible CAS document, and you want
+one Compose decision to change them together without migrating the stored
+document. For example, a dispatch application stores separate `routes`,
+`reservations`, and `fleet` fields. An agent can propose a route assignment
+and its matching reservations in one draft while scoring against fleet
+capacity. The physical document stays flat.
+
+```js
+import {
+  asyncDocumentSession, asyncGroupedDocumentStore
+} from '@swirlcreative/janus/compose'
+
+const storage = asyncGroupedDocumentStore(applicationCAS, {
+  group: 'dispatch',
+  fields: ['routes', 'reservations']
+})
+// First enrollment only. Persist session.owner in application storage.
+const session = await asyncDocumentSession(storage, {create: true})
+const review = await session.compare({
+  schema: 'compose.json/1', write: 'dispatch',
+  metric: 'served', order: 'max',
+  maximum: {overload: 0},
+  score: `export default s => ({
+    served: s.dispatch.routes.reduce((n, r) => n + (r.truck ? r.load : 0), 0),
+    overload: Object.entries(s.dispatch.reservations)
+      .reduce((n, [id, load]) => n + Math.max(0, load - s.fleet[id]), 0)
+  })`,
+  drafts: {cautious: proposedDispatch}
+})
+// Choose an eligible review index explicitly; persist its request key
+// before calling approve. Recover the original key after uncertainty.
+```
+
+Here `applicationCAS` is your existing trusted async document read/commit
+adapter and `proposedDispatch` contains exactly the two mapped fields.
+The returned state and receipts use the logical grouped shape; on adoption
+and undo, the adapter flattens both fields into the original application
+document and passes state and journal together to the **same underlying CAS**.
+Other root fields remain visible as score inputs and participate in stale
+state checks. They are not rewritten by a Compose approval. A deliberate
+application `update` retains its normal semantics.
+
+For synchronous JS use `groupedDocumentStore` and `documentSession`.
+With Python, reopen the original owner without evaluating JavaScript:
+
+```python
+from swirlcreative_janus_source.janus_grouped_document import AsyncGroupedDocumentStore
+from swirlcreative_janus_source.compose_async_document_client import async_compose_document_client
+
+storage = AsyncGroupedDocumentStore(
+    application_cas, group="dispatch", fields=["reservations", "routes"]
+)
+session = await async_compose_document_client(storage, owner=original_owner)
+receipt = await session.recover(review_id, "adopt", approval_key)
+```
+
+The synchronous Python counterpart is `GroupedDocumentStore` with
+`ComposeDocumentClient`. Field order is irrelevant; the group alias and
+field membership are pinned in the underlying stored owner contract. Select
+2–64 distinct existing root fields, excluding `revision`, `_janus`, and the
+group alias. The alias must be a new writable Compose field. The group must
+always contain exactly those fields; their values may be ordinary supported
+JSON values. The same declared mapping is required on every reopen.
+Enroll this mapping on a new owner, rather than silently remapping an
+existing enrolled document. An unwrapped ordinary owner cannot read this
+mapped journal as its own contract. This adapter is not a database
+transaction implementation or migration tool: the trusted underlying
+provider still owns isolation, exact CAS detection and atomic publication.
+Existing failure/recovery conventions are unchanged. The asynchronous
+session quarantines further writes after a potentially committed failure.
+
+Actual native proof: `python3 -BS qa/grouped-document.py` runs the same
+durable flat dispatch document through a separate-process Python storage
+producer, Node's executable storage adapter, an independent score oracle,
+same-revision drift, explicit nonwinning approval, lost acknowledgement,
+original-key receipt recovery, Python reversal, and real stale CAS conflicts
+in both runtimes. The offline npm/wheel package proof is
+`TSC=/absolute/path/to/tsc python3 -BS qa/grouped-document-package.py`.

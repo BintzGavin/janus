@@ -1,0 +1,1 @@
+{"revision":11,"routes":[{"id":"north","load":60,"truck":"A"},{"id":"south","load":50,"truck":null},{"id":"west","load":40,"truck":null}],"reservations":{"A":60,"B":0},"fleet":{"A":100,"B":75},"region":"west","audit":{"sequence":9,"notes":["do not rewrite"]}}
