@@ -2,7 +2,7 @@
 
 The native Blood library calls a trusted, local Janus registered-project SDK. It does not require external Blood packages or a native service socket. It works with application-owned JSON and SQLite providers through the same receipt protocol used by the Python, JavaScript, Rust and Portal clients.
 
-This is a source workspace, not a bundled Blood toolchain or a registry release. The source was tested with official Blood 0.0.28 and Clang 19.1.7 on Linux x86-64, Python 3.12.16 and Node 24.24.0. Blood remains an early pre-alpha compiler; other versions and platforms have not been qualified here.
+This is a source workspace, not a bundled Blood toolchain or a registry release. The source was tested with official Blood 0.0.28 and 0.0.30, Clang 19.1.7 on Linux x86-64, Python 3.12.16 and Node 24.24.0. Blood remains an early pre-alpha compiler; other versions and platforms have not been qualified here.
 
 The reusable package is `lib`. The example is a separate member with only a local path dependency. An application using the package inside a shared Blood workspace grants the library `.Process`; the application retains its own state, schema and approval decisions. Example:
 
@@ -55,5 +55,18 @@ owner substitution. Only protocol messages may go to stdout; use stderr for
 diagnostics. Blood source is not included in the npm or Python wheel packages.
 
 The `resident_warehouse` workspace member is a disposable fixture, not an
-application approval policy. Build with installed Blood 0.0.28 + Clang 19 and
-run it with the supplied supervisor as described in RESIDENT-STDIO.md.
+application approval policy. Build with installed Blood 0.0.28 or 0.0.30 and
+Clang 19, then run it with the supplied supervisor as described in
+[RESIDENT-STDIO.md](../../RESIDENT-STDIO.md).
+
+To run the native resident and one-shot comparison from the repository root:
+
+```sh
+python3 -BS qa/native_blood_resident.py --blood "$(command -v blood)" --clang "$(command -v clang)"
+```
+
+Use a writable compiler cache outside the test checkout. The native test
+exercises registered SQLite and JSON providers, checks one stream launch
+instead of ten per fixture, and verifies that a mismatched committed decision
+stops further writes while the original receipt remains recoverable. This
+reduces process launches for repeated calls; latency depends on the workload.
