@@ -956,7 +956,7 @@ export async function POST(request) {
 ```
 
 `selectAuthorizedStore` is your own application function. It must return
-the authorized storage object with `read` and `cas` operations, or
+the authorized storage object with `read` and `commit` operations, or
 `null` to deny the request. Do not choose a storage owner from an
 untrusted URL without verifying the caller's rights. The route returns
 uncacheable responses and limits the request to 8 MiB. The default
@@ -969,3 +969,54 @@ The adapter uses ordinary WHATWG Request and Response objects. It does
 not listen on a port, supply an authentication system, or change the
 existing storage wire format. The separate package entry point requires
 Fetch types; existing Compose imports do not acquire that dependency.
+
+## Serve a storage adapter from a Python ASGI route
+
+For a Python ASGI application, use the optional source SDK route rather than
+hand-coding the existing NDJSON storage transport in each endpoint.
+
+```python
+from swirlcreative_janus_source.janus_asgi_storage import ASGIStorageHandler
+
+async def authorize(context):
+    # Your application authenticates the request, checks its resource access,
+    # and returns the exact cooperating storage adapter, or None if denied.
+    return await select_authorized_store(context)
+
+storage_route = ASGIStorageHandler(authorize, input_timeout_ms=5000)
+```
+
+Mount `storage_route` as an HTTP ASGI application on your existing server.
+The asynchronous authorizer receives immutable method, path, root path, query,
+scheme and raw header metadata, including duplicate header values. It does not
+receive the request body or a body reader. Select the actual authorized resource
+in application code; do not trust an unverified path or header. The selected
+storage supplies the existing awaitable `read()` and `commit(prior, next)`
+operations and owns the exact snapshot, atomic state/journal transaction and
+durability. The adapter adds no ASGI server dependency or database driver.
+
+The route accepts POST with identity-encoded `application/x-ndjson`, reads
+one complete body from the ASGI stream, checks any declared content length,
+and limits the body to 8 MiB including LF. The input deadline covers
+authorization and reading, not the application transaction. Authorizers
+must cooperate with cancellation and must not block the event loop.
+Malformed, unauthorized or incomplete requests do not reach storage.
+The existing async frame handler checks the original wire and only a confirmed
+storage result receives HTTP 200. Other statuses contain no private error
+details and are not a definite negative CAS acknowledgement.
+
+A disconnect observed before dispatch prevents the storage call. After dispatch
+the route does not retry or deliberately cancel the application's transaction;
+it suppresses a success response when it observes a disconnect. An external
+server cancellation may still interrupt application code. Keep the original
+owner and decision key, reopen the original resource and recover before another
+mutation. The app/server owns its transaction, timeouts, concurrency and
+upstream request limits; this is not a distributed transaction or independent
+authentication system.
+
+Run `python3 -BS qa/asgi-storage-handler.py --disk` with an already installed
+Uvicorn and Node for the local integration example. It exercises two ordinary
+normalized SQLite applications, authorization and streaming controls, a real
+HTTP disconnect after a committed approval, exact original receipt recovery
+and reversal, and unrelated resource preservation. Uvicorn is a test-only
+dependency and is not installed or required by the Janus SDK itself.
