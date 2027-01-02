@@ -8,7 +8,7 @@ const integerSafe=n=>Number.isFinite(n)&&!Object.is(n,-0)&&(!Number.isInteger(n)
 
 // JSON.parse validates grammar but silently collapses duplicate keys. Scan the
 // valid source once, retaining decoded keys for each currently open object.
-function uniqueJSON(text){
+export function uniqueJSON(text){
   const open=[]
   for(let i=0;i<text.length;i++){
     const c=text[i]
@@ -22,7 +22,7 @@ function uniqueJSON(text){
         if(text[i]==='"')break
       }
       let j=i+1
-      while(text[j]===' '||text[j]==='\t')j++
+      while(text[j]===' '||text[j]==='\t'||text[j]==='\n'||text[j]==='\r')j++
       if(text[j]===':'){
         const k=JSON.parse(text.slice(start,i+1)),keys=open.at(-1)
         check(keys&&!keys.has(k),'duplicate storage JSON key');keys.add(k)

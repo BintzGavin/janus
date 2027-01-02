@@ -1,0 +1,7 @@
+{
+  "files": [
+    {"id": "north", "requests": 100, "pool": "A"},
+    {"id": "south", "requests": 60, "pool": null},
+    {"id": "west", "requests": 50, "pool": null}
+  ]
+}

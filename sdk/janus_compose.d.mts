@@ -405,3 +405,7 @@ export interface DocumentGroupOptions<G extends string,F extends string> {group:
 export type GroupedDocument<S extends RevisionState,G extends string,F extends Exclude<Extract<keyof S,string>,'revision'|'_janus'>> = RevisionState & Omit<S,F> & Record<G,Pick<S,F>>
 export function groupedDocumentStore<S extends RevisionState,R extends DocumentPair<S>,G extends string,F extends Exclude<Extract<keyof S,string>,'revision'|'_janus'>>(storage:DocumentStorage<S,R>,options:DocumentGroupOptions<G,F>):DocumentStorage<GroupedDocument<S,G,F>>
 export function asyncGroupedDocumentStore<S extends RevisionState,R extends DocumentPair<S>,G extends string,F extends Exclude<Extract<keyof S,string>,'revision'|'_janus'>>(storage:AsyncDocumentStorage<S,R>,options:DocumentGroupOptions<G,F>):AsyncDocumentStorage<GroupedDocument<S,G,F>>
+
+/** Explicit existing JSON files owned by one trusted dedicated local bare Git
+ * ref. The revision file contains a JSON integer; journal is a separate path. */
+export function gitTreeProjectionStore<S extends RevisionState=DocumentState>(repository:string,options:{ref:string;revision:string;files:Record<Exclude<Extract<keyof S,string>,'revision'|'_janus'>,string>;journal:string}):Promise<AsyncDocumentStorage<S,DocumentPair<S>&{commit:string;mapping:string}>&{readonly repo:string;readonly ref:string}>

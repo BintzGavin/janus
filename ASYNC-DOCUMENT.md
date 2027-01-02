@@ -608,3 +608,92 @@ rejected and leaves the record unchanged. The existing Node strict-wire test
 npm package and TypeScript DOM qualification is
 `python3 -BS qa/browser-storage-package.py PLAYWRIGHT_PATH CHROMIUM_PATH TSC_PATH`
 using the already installed tools.
+
+## Existing JSON files in a Git-backed application
+
+For an application that already stores versioned configuration in a Git
+tree, use the existing file projection instead of migrating its state to a
+two-file repository. Choose a dedicated trusted local **bare** repository
+with an existing direct application branch. Map existing ordinary JSON
+files and a revision file containing a nonnegative safe JSON integer.
+The adapter stores the original owner and decision journal in a separate
+file on the same branch.
+
+```js
+import {
+  gitTreeProjectionStore, asyncGroupedDocumentStore, asyncDocumentSession
+} from '@swirlcreative/janus/compose'
+
+const files = await gitTreeProjectionStore('/absolute/app-config.git', {
+  ref: 'refs/heads/app-config',
+  revision: 'config/revision.json',
+  files: {
+    routes: 'config/routes.json',
+    allocations: 'config/allocations.json',
+    capacity: 'config/capacity.json'
+  },
+  journal: '.janus/reviews.json'
+})
+const storage = asyncGroupedDocumentStore(files, {
+  group: 'dispatch', fields: ['routes', 'allocations']
+})
+const session = await asyncDocumentSession(storage, {create: true})
+// Save session.owner. Compare a trusted data-only or source plan with
+// write: 'dispatch', scoring against the unchanged capacity field.
+// Explicitly choose an eligible result; record its request key before approve.
+```
+
+The three files and revision must already exist. Each mapped path must
+be an ordinary nonexecutable JSON blob, not a symlink, directory or
+submodule; the journal path is dedicated and may be newly created.
+Map 1–32 distinct fields using normalized relative ASCII paths; the
+reserved revision field and journal are separate. Pretty JSON is
+accepted, including whitespace before a colon; duplicate keys, malformed
+UTF-8 and unsupported JSON values are refused. A mapped file whose
+logical value is unchanged retains its original bytes and object ID.
+A changed file is written in canonical JSON. The application retains
+ownership of the selection and the actual branch. Grouping is optional
+and uses the existing grouped-document adapter when related files must
+change together. All mapped fields remain visible to the trusted score;
+they are not an authorization or field-level permission system.
+
+The adapter reads one immutable commit, maps its selected blobs and
+journal, and constructs a replacement Git tree using native Git objects.
+Unrelated entries, including directories, ordinary files, executable
+modes, symlinks and gitlinks, retain their original object identities.
+The same commit contains the changed application files, revision and
+decision journal. The exact prior-to-new direct-ref compare-and-swap
+uses `git update-ref --no-deref`. It does not read or mutate a working
+tree or index, checkout a branch, create a remote, fetch, push, invoke
+hooks or change other refs. Keep the direct branch dedicated and use
+cooperating trusted local writers. The bare repository scope avoids
+changing a checked-out branch. Do not rewrite the application's ref or
+change its symbolic-ref kind concurrently; this does not provide an
+atomic ref-kind lock against a repository administrator.
+
+The mapping and branch identity are pinned in the journal. Use the same
+mapping, repository, ref and original owner to reopen. An independent
+writer that changes mapped values, even at the same revision, invalidates
+the previous comparison. A writer that advances the ref during an
+in-flight CAS prevents that write from being published. An unrelated
+commit that predates a later read may remain untouched in the new tree.
+A confirmed native CAS conflict returns false; other Git failures are
+uncertain and must not be retried automatically. Retain the original
+request key and recover the exact receipt, then explicitly undo with the
+ordinary keyed lifecycle if permitted. Git history retains application
+and journal content: do not place secrets there. The adapter bounds each
+Git subprocess to 15 seconds and 8 MiB of output and each selected JSON
+blob to 8 MiB, subject to the ordinary stricter Janus document limits.
+Failed CAS can leave unreachable objects in local Git storage; no
+distributed atomicity, remote synchronization, power-loss guarantee,
+administrative security sandbox or reversal of external effects is
+provided.
+
+Actual native proof: `node qa/git-tree.mjs` (and optionally
+`node qa/git-tree.mjs --sha256`) uses a pre-existing ordinary config
+tree, independent scoring oracle, unrelated executable/symlink/document
+entries, ordinary native independent Git writer, explicit nonwinning
+multi-file approval, child exit after committed CAS, original-key
+recovery and exact reversal. Original working checkout and index remain
+byte-identical. The offline installed source and strict TypeScript proof
+is `python3 -BS qa/git-tree-package.py /absolute/path/to/tsc`.

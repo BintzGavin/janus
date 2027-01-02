@@ -105,3 +105,5 @@ export {STORAGE_LIMIT} from './janus_storage_wire.mjs'
 export {sqliteTableProjectionStore} from './janus_sqlite_table_projection.mjs'
 
 export {groupedDocumentStore,asyncGroupedDocumentStore} from './janus_grouped_document.mjs'
+
+export {gitTreeProjectionStore} from './janus_git_tree.mjs'
